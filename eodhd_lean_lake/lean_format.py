@@ -38,16 +38,23 @@ def write_daily_zip(daily_dir: Path, ticker: str, s: Series) -> Path:
     return out
 
 
-def read_daily_zip(daily_dir: Path, ticker: str) -> tuple[list[str], list[float]]:
+def read_daily_bars(daily_dir: Path, ticker: str) -> tuple[list[str], list[float], list[int]]:
+    """(iso dates, closes, volumes) from a LEAN daily zip."""
     t = ticker.lower()
     with zipfile.ZipFile(daily_dir / f"{t}.zip") as zf:
         text = zf.read(f"{t}.csv").decode()
-    dates, closes = [], []
+    dates, closes, volumes = [], [], []
     for line in filter(None, text.splitlines()):
         parts = line.split(",")
         day = parts[0].split(" ")[0]
         dates.append(f"{day[:4]}-{day[4:6]}-{day[6:]}")
         closes.append(int(parts[4]) / PRICE_SCALE)
+        volumes.append(int(parts[5]))
+    return dates, closes, volumes
+
+
+def read_daily_zip(daily_dir: Path, ticker: str) -> tuple[list[str], list[float]]:
+    dates, closes, _ = read_daily_bars(daily_dir, ticker)
     return dates, closes
 
 
@@ -78,6 +85,15 @@ def vendor_factor_rows(dates: list[str], closes: list[float], vendor_adjusted: l
     anchor = ratios[-1]
     return [(dates[i], ratios[i] / anchor, 1.0, closes[i]) for i in range(len(dates) - 1)
             if abs(ratios[i] / ratios[i + 1] - 1) > 1e-6]
+
+
+def with_start_row(rows: list[tuple[str, float, float, float]], first_date: str, first_close: float) -> list[tuple[str, float, float, float]]:
+    """LEAN treats a factor file with no row at or before the first bar as having no usable history
+    (it logs a later starting date and skips the data), so open the file on the first bar, as QuantConnect's files do."""
+    if rows and rows[0][0] <= first_date:
+        return rows
+    price_factor, split_factor = (rows[0][1], rows[0][2]) if rows else (1.0, 1.0)
+    return [(first_date, price_factor, split_factor, first_close)] + rows
 
 
 def write_factor_file(factor_dir: Path, ticker: str, rows: list[tuple[str, float, float, float]]) -> Path:

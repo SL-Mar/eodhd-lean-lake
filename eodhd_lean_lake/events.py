@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 SKIP_LARGE_DIVIDEND = 0.5
+SENTINEL_PRICE = 999_990.0  # EODHD fills some missing sessions with 999999.9999
 
 
 @dataclass
@@ -52,6 +53,9 @@ def series_from_payloads(symbol: str, bars: Any, splits: Any, dividends: Any) ->
     for b in sorted(rows, key=lambda r: r["date"]):
         close = float(b["close"])
         if close <= 0:
+            continue
+        if max(float(b.get(k) or 0) for k in ("open", "high", "low", "close", "adjusted_close")) >= SENTINEL_PRICE:
+            out.notes.append(f"placeholder bar dropped on {b['date']}")
             continue
         out.dates.append(b["date"])
         out.closes.append(close)

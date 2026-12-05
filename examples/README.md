@@ -29,3 +29,30 @@ The build uses about 15 API units. The first run downloads the official `quantco
 ## Checking the result
 
 On our build, LEAN ended at 349,721 EUR from 100,000. Recomputing the same portfolio directly from EODHD's adjusted closes gives 350,216 EUR: the 0.14% difference is the 48 EUR of fees and LEAN buying whole shares at the next session's price. Your numbers can differ slightly as EODHD revises its history. Past results say nothing about future returns.
+
+# Survivorship bias on the Paris market
+
+`ParisTopLiquid.py` holds, each January, the 50 most traded Paris stocks of the past year, equally weighted. It runs the same rule on two universes:
+
+- **point-in-time**: every stock listed at the time, including those that later disappeared (takeovers, mergers, nationalisation, failures);
+- **survivors only**: stocks still listed today, which is what most free or cheap datasets give you.
+
+```bash
+python -m eodhd_lean_lake build --market fr --start 2008-01-01 --out data-full     # whole exchange, about 4,700 API units
+python -m eodhd_lean_lake select --market fr --data data-full --first 2010 --last 2024 --top 50
+examples/run_lean.sh data-full examples/ParisTopLiquid.py selection=euronext-top50-all.json
+examples/run_lean.sh data-full examples/ParisTopLiquid.py selection=euronext-top50-survivors.json
+python -m eodhd_lean_lake report "Point-in-time=examples/results/ParisTopLiquid-selection_euronext-top50-all.json/ParisTopLiquid.json" \
+  "Survivors only=examples/results/ParisTopLiquid-selection_euronext-top50-survivors.json/ParisTopLiquid.json" \
+  --manifest data-full/equity/euronext/manifest.json --out survivorship.html
+```
+
+Our run, 2010 to 2024, 1,000,000 EUR: point-in-time 8.6% a year (3.45 million), survivors only 9.5% a year (3.92 million). Same rule, same costs: the survivors-only backtest overstates the annual return by about one percentage point and the final wealth by 14%, because it never holds Alcatel-Lucent, Lafarge, Technip, Natixis, Suez, EDF and the other names that left the market.
+
+How the comparison is kept fair, and its limits:
+
+- Selection uses only data available on 31 December of the previous year (median daily traded value over 252 sessions).
+- Proceeds of a delisted stock are reinvested in the rest of the year's list the next session, so idle cash does not blur the comparison.
+- A renamed ticker that EODHD keeps as a delisted copy of the new code (same prices, same volumes) is counted once. A rename whose history EODHD did not copy is treated as an exit and a later re-entry under the new code.
+- 63 Paris tickers whose raw and adjusted prices disagree by more than 50% at EODHD are flagged in the manifest and left out of both universes.
+- Your figures will differ slightly as EODHD revises its history. A backtest is not a forecast.

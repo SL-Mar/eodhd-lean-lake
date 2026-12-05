@@ -9,6 +9,8 @@ from pathlib import Path
 from .build import MARKETS, build
 from .client import BudgetExceeded, Client, KeyRefused, MissingKey
 from .lean_config import install_market
+from .report import write_report
+from .selection import write_selections
 
 
 def parser() -> argparse.ArgumentParser:
@@ -24,11 +26,35 @@ def parser() -> argparse.ArgumentParser:
     c = sub.add_parser("lean-config", help="Register the market in a LEAN Data folder (market hours, symbol properties).")
     c.add_argument("--market", choices=sorted(MARKETS), required=True)
     c.add_argument("--lean-data", type=Path, required=True, help="A LEAN Data folder holding market-hours/ and symbol-properties/.")
+    r = sub.add_parser("report", help="One HTML report from LEAN result files (several files are compared on the same charts).")
+    r.add_argument("results", nargs="+", help="LEAN result JSON files, optionally LABEL=path.json")
+    r.add_argument("--out", type=Path, default=Path("report.html"))
+    r.add_argument("--title", default="LEAN backtest")
+    r.add_argument("--manifest", type=Path, help="manifest.json written by build, for the data-quality panel")
+    r.add_argument("--note", default="")
+    s = sub.add_parser("select", help="Yearly point-in-time top-N selections (all names, and today's survivors only).")
+    s.add_argument("--market", choices=sorted(MARKETS), required=True)
+    s.add_argument("--data", type=Path, default=Path("data"))
+    s.add_argument("--first", type=int, required=True)
+    s.add_argument("--last", type=int, required=True)
+    s.add_argument("--top", type=int, default=50)
     return p
+
+
+def _labelled(arg: str) -> tuple[Path, str | None]:
+    label, sep, path = arg.partition("=")
+    return (Path(path), label) if sep and not Path(arg).exists() else (Path(arg), None)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    if args.command == "select":
+        paths = write_selections(args.data, MARKETS[args.market].lean, args.first, args.last, args.top)
+        print(json.dumps({k: str(v) for k, v in paths.items()}))
+        return 0
+    if args.command == "report":
+        print(write_report([_labelled(a) for a in args.results], args.out, args.title, args.manifest, args.note))
+        return 0
     if args.command == "lean-config":
         print(json.dumps(install_market(args.market, args.lean_data)))
         return 0

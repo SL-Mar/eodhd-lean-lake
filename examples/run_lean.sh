@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run an example strategy on the official LEAN Docker image, offline, against data built by eodhd-lean-lake.
-# Usage: examples/run_lean.sh [data folder] [algorithm file]
+# Usage: examples/run_lean.sh [data folder] [algorithm file] [key=value parameters...]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 data="$(cd "${1:-$here/../data}" && pwd)"
@@ -16,10 +16,16 @@ docker cp "$cid:/Lean/Data/symbol-properties" "$work/data/" >/dev/null
 docker rm "$cid" >/dev/null
 cp -r "$data/equity" "$work/data/"
 mkdir -p "$work/data/equity/usa/map_files"  # LEAN always opens the US map folder
-cp "$algo" "$work/algorithm/"
+cp "$algo" "$here/euronext.py" "$work/algorithm/"
+[ -d "$data/selections" ] && cp -r "$data/selections" "$work/data/"
 (cd "$here/.." && python3 -m eodhd_lean_lake lean-config --market fr --lean-data "$work/data" >/dev/null)
-sed -e "s/__NAME__/$name/g" "$here/lean-config.json" > "$work/config.json"
-docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$work:/LeanWork" -v "$here/results:/LeanWork/results" "$image" \
-  --config /LeanWork/config.json > "$here/results/$name.log" 2>&1 || { echo "LEAN failed, see $here/results/$name.log"; exit 1; }
-grep -E "STATISTICS:: (Start Equity|End Equity|Net Profit|Compounding Annual Return|Drawdown|Total Fees)" "$here/results/$name.log" | sed 's/.*STATISTICS:: /  /'
-echo "Full log and results: $here/results/"
+shift $(( $# < 2 ? $# : 2 ))
+params="$(python3 -c 'import json,sys; print(json.dumps(dict(a.split("=",1) for a in sys.argv[1:])))' "$@")"
+tag="$(printf '%s' "$*" | tr -c 'A-Za-z0-9.-' '_')"
+python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); n=sys.argv[2]; c["algorithm-type-name"]=n; c["algorithm-location"]=f"/LeanWork/algorithm/{n}.py"; c["parameters"]=json.loads(sys.argv[3]); json.dump(c,open(sys.argv[4],"w"),indent=2)' \
+  "$here/lean-config.json" "$name" "$params" "$work/config.json"
+mkdir -p "$here/results/${name}${tag:+-$tag}"
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$work:/LeanWork" -v "$here/results/${name}${tag:+-$tag}:/LeanWork/results" "$image" \
+  --config /LeanWork/config.json > "$here/results/${name}${tag:+-$tag}/run.log" 2>&1 || { echo "LEAN failed, see $here/results/${name}${tag:+-$tag}/run.log"; exit 1; }
+grep -E "STATISTICS:: (Start Equity|End Equity|Net Profit|Compounding Annual Return|Drawdown|Total Fees)" "$here/results/${name}${tag:+-$tag}/run.log" | sed 's/.*STATISTICS:: /  /'
+echo "Results: $here/results/${name}${tag:+-$tag}/"

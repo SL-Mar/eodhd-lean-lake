@@ -11,6 +11,7 @@ from .events import build_events, derive_adjusted, series_from_payloads
 
 
 TOLERANCE = 0.005
+SUSPECT = 0.5  # beyond this, even EODHD's own raw and adjusted prices disagree: keep the data, flag it
 RECENT_BARS = 5
 
 
@@ -58,11 +59,13 @@ def build_ticker(client: Client, market: Market, code: str, root: Path, delisted
         rows = lf.vendor_factor_rows(s.dates, s.closes, s.vendor_adjusted)
         s.notes.append(f"declared splits and dividends differ from EODHD's adjustment by up to {worst:.1%}; factors follow EODHD's adjusted closes")
     lf.write_daily_zip(base / "daily", ticker, s)
-    lf.write_factor_file(base / "factor_files", ticker, rows)
+    lf.write_factor_file(base / "factor_files", ticker, lf.with_start_row(rows, s.dates[0], s.closes[0]))
     lf.write_map_file(base / "map_files", ticker, s.dates[0], s.dates[-1] if delisted_on else None)
+    dropped = sum(n.startswith("placeholder bar") for n in s.notes)
+    notes = [n for n in s.notes if not n.startswith("placeholder bar")] + ([f"{dropped} placeholder bars dropped"] if dropped else [])
     return dict(symbol=symbol, status="ok", bars=len(s.dates), first=s.dates[0], last=s.dates[-1],
                 delisted=bool(delisted_on), events=len(events), adjustment=method,
-                worst_vs_vendor=round(worst, 6), notes=s.notes)
+                worst_vs_vendor=round(worst, 6), suspect=worst > SUSPECT, notes=notes)
 
 
 def build(client: Client, market_key: str, root: Path, codes: list[str] | None = None,
@@ -80,5 +83,9 @@ def build(client: Client, market_key: str, root: Path, codes: list[str] | None =
             reports.append(dict(symbol=f"{code}.{market.exchange}", status="error", error=str(e)))
     manifest = root / "equity" / market.lean / "manifest.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps(dict(market=market.key, lean_market=market.lean, source="EODHD", tickers=reports), indent=1))
+    # A partial rebuild updates its tickers and keeps the others' entries.
+    previous = json.loads(manifest.read_text()).get("tickers", []) if manifest.exists() else []
+    merged = {r["symbol"]: r for r in previous} | {r["symbol"]: r for r in reports}
+    manifest.write_text(json.dumps(dict(market=market.key, lean_market=market.lean, source="EODHD",
+                                        tickers=sorted(merged.values(), key=lambda r: r["symbol"])), indent=1))
     return reports

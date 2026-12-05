@@ -32,6 +32,14 @@ examples/run_lean.sh
 
 A ten-year buy and hold of Paris stocks on the official `quantconnect/lean` Docker image, offline, including a stock delisted in 2022. See [examples/README.md](examples/README.md) for what the script does and the three settings a non-US strategy needs.
 
+## Survivorship bias, measured on Paris
+
+Same strategy, same rule, two universes, run in LEAN on data built by this tool: the 50 most traded Paris stocks each year returned **8.6% a year** from 2010 to 2024 when every stock listed at the time is included, and **9.5% a year** when only today's survivors are used. The survivors-only backtest overstates final wealth by 14%. Method and limits in [examples/README.md](examples/README.md#survivorship-bias-on-the-paris-market).
+
+## Reports
+
+`python -m eodhd_lean_lake report results.json` turns LEAN's result JSON into one self-contained HTML page: equity and drawdown curves with delistings marked, statistics, yearly returns, trades, and a data-quality panel built from the manifest. Several result files are drawn on the same charts.
+
 ## Status
 
 Version 0.1: daily data, US and Paris. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.

@@ -126,3 +126,27 @@ def test_build_falls_back_to_vendor_factors_when_events_disagree(tmp_path):
     data2 = lambda path, url: many + flat if path.startswith("eod/") else data(path, url)
     (r,) = build(Client("t", opener=opener(data2)), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
     assert r["adjustment"] == "vendor" and r["worst_vs_vendor"] > 0.05 and "differ from EODHD" in r["notes"][-1]
+
+
+def test_placeholder_bars_are_dropped_and_noted():
+    junk = dict(date="2024-01-08", open=999999.9999, high=999999.9999, low=999999.9999, close=999999.9999, adjusted_close=999999.9999)
+    s = series_from_payloads("A.PA", BARS + [junk], [], [])
+    assert len(s.dates) == 4 and "placeholder bar dropped on 2024-01-08" in s.notes
+
+
+def test_partial_rebuild_keeps_other_manifest_entries_and_flags_suspects(tmp_path):
+    flat = lambda path, url: [dict(b, adjusted_close=b["close"]) for b in BARS] if path.startswith("eod/") else routes(path, url)
+    build(Client("t", opener=opener(flat)), "fr", tmp_path)
+    wild = lambda path, url: [dict(b, adjusted_close=b["close"] * 3) for b in BARS[:2]] + BARS[2:] if path.startswith("eod/") else routes(path, url)
+    build(Client("t", opener=opener(wild)), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
+    entries = {t["symbol"]: t for t in json.loads((tmp_path / "equity" / "euronext" / "manifest.json").read_text())["tickers"]}
+    assert set(entries) == {"GONE.PA", "LIVE.PA"} and entries["LIVE.PA"]["suspect"] and not entries["GONE.PA"]["suspect"]
+
+
+def test_factor_files_always_open_on_the_first_bar(tmp_path):
+    assert lf.with_start_row([], "2024-01-02", 100.0) == [("2024-01-02", 1.0, 1.0, 100.0)]
+    rows = [("2024-01-03", 0.96, 0.25, 100.0)]
+    assert lf.with_start_row(rows, "2024-01-02", 99.0) == [("2024-01-02", 0.96, 0.25, 99.0)] + rows
+    assert lf.with_start_row([("2024-01-02", 0.5, 1.0, 1.0)], "2024-01-02", 1.0) == [("2024-01-02", 0.5, 1.0, 1.0)]
+    build(Client("t", opener=opener(routes)), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
+    assert (tmp_path / "equity" / "euronext" / "factor_files" / "live.csv").read_text().splitlines()[0] == "20240102,0.24,1,100"
