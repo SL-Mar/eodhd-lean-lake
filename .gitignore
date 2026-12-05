@@ -1,0 +1,6 @@
+# Data built from EODHD is licensed to the key holder: never commit it.
+data/
+examples/results/
+__pycache__/
+*.pyc
+.pytest_cache/
