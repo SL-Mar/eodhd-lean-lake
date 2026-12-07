@@ -85,6 +85,8 @@ and an order fills on the next bar.
 The same algorithm was run in QuantConnect's cloud on QuantConnect's US data and in local LEAN on
 US data built by this tool ([examples/validation/VALIDATION.md](examples/validation/VALIDATION.md)):
 
+![Equity of the same three algorithms on QuantConnect's US data and on US data built from EODHD](docs/images/validation-us.png)
+
 | Test, 2016 to 2025 unless stated | QuantConnect | eodhd-lean-lake |
 |---|---|---|
 | 50 large US companies, equal weight, monthly | 15.64% a year | 15.67% a year |
@@ -117,7 +119,7 @@ On the US top 1000 from 2006 to 2026 (equal weight, monthly, no costs), today's 
 
 ## Status
 
-Version 0.2: daily data, US and Paris, point-in-time universes, export to your QuantConnect Object Store, checked against QuantConnect's US data. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.
+Version 0.1: daily data, US and Paris, point-in-time universes, export to your QuantConnect Object Store, checked against QuantConnect's US data. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.
 
 ## Licence
 
