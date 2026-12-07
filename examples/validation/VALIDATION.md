@@ -7,7 +7,7 @@ same cash; only the data differs. Run December 2026.
 | Test | Period | QuantConnect | eodhd-lean-lake | Gap |
 |---|---|---|---|---|
 | 1. 50 large companies, equal weight, monthly | 2016-01-04 to 2025-12-31 | 15.64% a year, 1,075 orders, drawdown 29.9% | 15.67% a year, 1,074 orders, drawdown 29.9% | +0.03 points a year; final wealth +0.25% |
-| 2. Point-in-time top 1000, 12-1 momentum top 50 | 2016 to 2025 | pending | pending | |
+| 2. Point-in-time top 1000, 12-1 momentum top 50 | 2016-01-04 to 2025-12-31 | 21.06% a year, 5,717 orders, drawdown 51.0% | 20.44% a year, 5,716 orders, drawdown 48.5% | -0.62 points a year |
 | 3. Failed and acquired companies, 2021 to 2024, without SBNY and BBBY | 2021-01-04 to 2024-12-31 | 7.48% a year, 257 orders, net +33.4% | 8.06% a year, 260 orders, net +36.3% | +0.58 points a year, explained below |
 
 ## Test 1 in detail
@@ -23,6 +23,19 @@ same cash; only the data differs. Run December 2026.
   WarnerMedia spin-off (April 2022) appears in neither EODHD's splits nor its dividends, so the
   adjusted history and a LEAN holder's return miss its value. QuantConnect folds spin-offs into its
   price factor. Smaller moves of the same kind: Honeywell 1.8%, Pfizer 1.3%.
+
+## Test 2 in detail
+
+The membership file (`usa-top1000-all.json`, built by `eodhd-lean-lake universe --market us` from
+EODHD data) is read by both runs: QuantConnect resolves each company on its own data, so the
+picks and prices are QuantConnect's own. A 50-name momentum book picked from 1,000 names is
+sensitive: a small price difference changes a pick, and the whole month after it.
+
+* Same membership, same rules: 5,717 orders in the cloud, 5,716 locally.
+* On EODHD data, 198 of 5,900 monthly picks (3.4%) had no price on the order day.
+* Universe built 2006 to 2026: 3,952 companies were ever members, 1,648 have since delisted.
+  Equal weight, monthly, no costs: 8.58% a year with every company listed at the time, 10.94% with
+  today's survivors only. Survivorship adds **2.36 points a year** on the US top 1000.
 
 ## Test 3 in detail
 
