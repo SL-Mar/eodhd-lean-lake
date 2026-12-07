@@ -9,8 +9,8 @@ Membership at each month-end uses only bars up to that day:
     price event (Atos's 2024 dilution) and changes nothing,
   * ranked by the median close x volume of its last DVOL_WINDOW bars; the top N are kept,
   * skipping a month whose value traded is not believable (plausibility.py): home-market data
-    filed under a US code, whose gaps fall on its home market's holidays, or a value traded far
-    above any real company's.
+    filed under a US code, whose gaps fall on its home market's holidays, a value traded far
+    above any real company's, or on Paris another market's line that trades when Paris is closed.
 No lifetime statistic is used, so a company that fails next year is selected exactly as an
 investor would have selected it then. Companies flagged unreliable at build are never
 selected. A delisted ticker that EODHD keeps as a copy of a renamed one (same bars) counts once.
@@ -93,7 +93,7 @@ def _set_days(days: list[str]) -> None:
 def company_months(job: tuple) -> dict | None:
     """Per month: last bar date, close, adjusted close, trailing median value traded, history, fingerprint.
     History counts bars from the company's last scale break, if any. Also the company's short gaps
-    in trading (plausibility.gaps) on the market days set by _set_days."""
+    in trading and its trades on days the market was closed, on the market days set by _set_days."""
     base, (name, ticker, first, end), breaks = Path(job[0]), job[1], job[2]
     dates, closes, volumes = _bars(base, job[1])
     if not dates:
@@ -113,7 +113,8 @@ def company_months(job: tuple) -> dict | None:
     peak = max(adj[-252:])
     gap_days, gap_before = pl.gaps(dates, value, _DAYS, DVOL_WINDOW)
     return dict(name=name, ticker=ticker.upper(), end=end, first=dates[0], last=dates[-1], months=months,
-                performance=closes[-1] < MIN_PRICE or adj[-1] < PERF_DROP * peak, gap_days=gap_days, gap_before=gap_before)
+                performance=closes[-1] < MIN_PRICE or adj[-1] < PERF_DROP * peak, gap_days=gap_days, gap_before=gap_before,
+                closed_days=pl.closed_days(dates, value, _DAYS))
 
 
 def level_breaks(manifest: dict) -> dict[str, list[str]]:
@@ -178,10 +179,10 @@ def ceilings(data: list[dict], ends: dict[str, str], unreliable: set[str]) -> di
 
 
 def select(data: list[dict], ends: dict[str, str], top: int, unreliable: set[str], survivors_only: bool,
-           first_month: str, limits: dict[str, float] | None, days: list[str],
+           first_month: str, limits: dict[str, float] | None, days: list[str], rules: frozenset = frozenset(),
            skipped: dict | None = None) -> dict[str, list[dict]]:
-    """{decision date: ranked members}; members are company records. With limits (each month's ceiling),
-    a month whose value traded is not believable is passed over; `skipped` collects (reason, month)."""
+    """{decision date: ranked members}; members are company records. A month whose value traded is not
+    believable under `rules` (limits: each month's ceiling) is passed over; `skipped` collects (reason, month)."""
     by_month: dict[str, list] = defaultdict(list)
     for c in data:
         if c["name"] in unreliable or (survivors_only and not c["alive"]):
@@ -194,7 +195,8 @@ def select(data: list[dict], ends: dict[str, str], top: int, unreliable: set[str
         chosen: list[dict] = []
         day = bisect_left(days, ends[m])
         for dvol, _, _, c in sorted(ranked, key=lambda x: (-x[0], not x[1], x[2])):
-            why = limits is not None and pl.implausible(c["gap_days"], c["gap_before"], day, dvol, limits.get(m, float("inf")))
+            why = rules and pl.implausible(c["gap_days"], c["gap_before"], c["closed_days"], day, dvol,
+                                           (limits or {}).get(m, float("inf")), rules)
             if why:
                 if skipped is not None:
                     skipped.setdefault(c["name"], []).append((why, m))
@@ -240,11 +242,10 @@ def _summary(rets: list[float]) -> dict:
 
 
 def build_universe(root: Path, lean_market: str, top: int, start: str, workers: int = 8,
-                   checks: bool | None = None) -> dict[str, Path]:
-    """checks: skip implausible months (default: as the market is set up, on for the US only: on Paris the
-    top 250 reaches small caps that do not trade every day, and a few giants outweigh company 63)."""
+                   checks: frozenset | None = None) -> dict[str, Path]:
+    """checks: the plausibility checks applied (default: the market's own, build.MARKETS)."""
     if checks is None:
-        checks = any(m.lean == lean_market and m.plausibility for m in MARKETS.values())
+        checks = next((m.checks for m in MARKETS.values() if m.lean == lean_market), frozenset())
     base = root / "equity" / lean_market
     manifest = json.loads((base / "manifest.json").read_text()) if (base / "manifest.json").exists() else {}
     unreliable = {c["map_file"] for t in manifest.get("tickers", []) for c in t.get("companies", []) if c.get("unreliable")}
@@ -256,17 +257,16 @@ def build_universe(root: Path, lean_market: str, top: int, start: str, workers: 
     ends = month_ends(data)
     ends = {m: d for m, d in ends.items() if d <= data_end}
     first_month = start[:7]
-    limits = ceilings(data, ends, unreliable) if checks else None
+    limits = ceilings(data, ends, unreliable) if "ceiling" in checks else None
     skipped: dict[str, list] = {}
-    sets = {kind: select(data, ends, top, unreliable, kind == "survivors", first_month, limits, days,
+    sets = {kind: select(data, ends, top, unreliable, kind == "survivors", first_month, limits, days, checks,
                          skipped if kind == "all" else None) for kind in ("all", "survivors")}
     folder = root / "universes"
     folder.mkdir(parents=True, exist_ok=True)
     rules = dict(rebalance="last trading day of each month", rank=f"median close x volume, last {DVOL_WINDOW} bars",
                  min_history_bars=MIN_HISTORY, min_close=MIN_PRICE, top=top, unreliable_never_selected=True,
                  history_counted_from_last_scale_break=True,
-                 implausible_months_skipped=None if not checks else dict(holiday_gaps=f"{pl.HOLIDAY_GAPS} or more gaps of at most {pl.HOLIDAY_GAP} market days in {pl.HOLIDAY_WINDOW}",
-                                                 ceiling=f"{pl.CEILING:g} x the value traded of company {pl.REFERENCE_RANK}"))
+                 implausible_months_skipped=pl.describe(checks))
     paths = {}
     for kind, members in sets.items():
         path = folder / f"{lean_market}-top{top}-{kind}.json"
@@ -290,7 +290,7 @@ def build_universe(root: Path, lean_market: str, top: int, start: str, workers: 
                   equal_weight=dict(all_listed=_summary(a), survivors_only=_summary(s), months=len(a),
                                     method="monthly rebalance, no costs, performance delistings -30% after the last close"),
                   dead_share_by_year={y: round(v["later_delisted"] / max(1, v["members"]), 4) for y, v in sorted(by_year.items())},
-                  implausible=pl.summary(skipped, {c["name"]: c["alive"] for c in data}) if checks else None)
+                  implausible=pl.summary(skipped, {c["name"]: c["alive"] for c in data}, checks))
     ea, es = report["equal_weight"]["all_listed"]["annual_return"], report["equal_weight"]["survivors_only"]["annual_return"]
     report["equal_weight"]["survivorship_gap_per_year"] = round(es - ea, 4) if ea is not None and es is not None else None
     paths["report"] = folder / f"{lean_market}-top{top}-report.json"

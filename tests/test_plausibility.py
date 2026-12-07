@@ -56,7 +56,7 @@ def market(tmp_path):
     write_raw(raw, "SPAC", [10.0] * n, [0 if i % 2 and i < 300 else (100 if i < 300 else 1e7) for i in range(n)])
     write_lists(raw, ["A", "B", "C", "D", "E", "HOME", "SPAC"], ["DEAD"])
     build(offline(tmp_path), "fr", tmp_path)
-    paths = build_universe(tmp_path, "euronext", 3, "2018-01-01", workers=2, checks=True)
+    paths = build_universe(tmp_path, "euronext", 3, "2018-01-01", workers=2, checks=frozenset({"ceiling", "holidays"}))
     return {k: json.loads(p.read_text()) for k, p in paths.items()}
 
 
@@ -87,7 +87,7 @@ def test_a_value_traded_far_above_the_market_is_never_selected(tmp_path):
     write_raw(raw, "INDEX", [10_000.0] * len(DAYS), 1e9)          # an index level times market volume
     write_lists(raw, ["A", "B", "C", "D", "E", "F", "G", "INDEX"], [])
     build(offline(tmp_path), "fr", tmp_path)
-    paths = build_universe(tmp_path, "euronext", 3, "2018-01-01", workers=2, checks=True)
+    paths = build_universe(tmp_path, "euronext", 3, "2018-01-01", workers=2, checks=frozenset({"ceiling", "holidays"}))
     members = json.loads(paths["all"].read_text())["members"]
     assert members and all(ids == ["G", "F", "E"] for ids in members.values())
     report = json.loads(paths["report"].read_text())
@@ -117,8 +117,9 @@ def test_the_london_case_four_holidays_a_year(gap_days):
     assert (pl.holiday_gaps(starts, [1e9] * gap_days, 251, 1e9) >= pl.HOLIDAY_GAPS) == (gap_days == 4)
 
 
-def test_checks_are_off_by_default_outside_the_us(tmp_path):
-    # The Paris top 250 reaches small caps that do not trade every day: the checks are calibrated on US data.
+def test_paris_applies_only_the_calendar_check(tmp_path):
+    # The Paris top 250 reaches small caps that do not trade every day, and a few giants trade more
+    # than a thousand times company 63: neither the gap count alone nor the ceiling applies.
     raw = tmp_path / "raw"
     for k, code in enumerate(("A", "B", "C")):
         write_raw(raw, code, [20.0] * len(DAYS), 1e6 * (k + 1))
@@ -127,4 +128,29 @@ def test_checks_are_off_by_default_outside_the_us(tmp_path):
     build(offline(tmp_path), "fr", tmp_path)
     paths = build_universe(tmp_path, "euronext", 2, "2018-01-01", workers=2)
     assert all(ids[0] == "INDEX" for ids in json.loads(paths["all"].read_text())["members"].values())
-    assert json.loads(paths["report"].read_text())["implausible"] is None
+    assert json.loads(paths["report"].read_text())["implausible"] == dict(
+        calendar=dict(companies=0, still_listed=0, months=0, ids=[]))
+
+
+def test_another_markets_line_under_a_paris_code_is_never_selected(tmp_path):
+    # BP's New York line filed under a Paris code trades on Paris holidays and not on US ones. A Paris
+    # company that got bars on three Paris holidays from a vendor slip, as some did in 2007, trades on
+    # every Paris day: it stays.
+    raw = tmp_path / "raw"
+    n = len(DAYS)
+    closed = set(range(25, n, 60))                                   # Paris holidays: only other lines trade
+    paris = [d for i, d in enumerate(DAYS) if i not in closed]
+    for k, code in enumerate(("A", "B", "C", "D")):
+        write_raw(raw, code, [20.0 + k] * len(paris), 1e6 * (k + 1), dates=paris)
+    slip = [d for i, d in enumerate(DAYS) if i not in closed or i in (205, 265, 325)]
+    write_raw(raw, "SLIP", [30.0] * len(slip), 5e6, dates=slip)
+    york = [d for i, d in enumerate(DAYS) if i in closed or i % 30 != 5]   # US holidays: about one every 30 days
+    write_raw(raw, "NY", [60.0] * len(york), 1e8, dates=york)
+    write_lists(raw, ["A", "B", "C", "D", "SLIP", "NY"], [])
+    build(offline(tmp_path), "fr", tmp_path)
+    paths = build_universe(tmp_path, "euronext", 3, "2018-01-01", workers=2)
+    members = json.loads(paths["all"].read_text())["members"]
+    bad = {d: ids for d, ids in members.items() if "NY" in ids or ids[0] != "SLIP"}
+    assert members and not bad, bad
+    report = json.loads(paths["report"].read_text())["implausible"]
+    assert report["calendar"]["ids"] == ["NY"]
