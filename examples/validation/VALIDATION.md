@@ -16,7 +16,7 @@ You need an EODHD key with US data (delisted tickers included), Docker for local
 
 **EODHD side, local LEAN.**
 
-1. Build the US market: `python -m eodhd_lean_lake build --market us --start 2005-01-01 --out data-us` (about 60,000 API units the first time, for about 20,000 tickers; the raw cache makes reruns free).
+1. Build the US market: `python -m eodhd_lean_lake build --market us --start 2005-01-01 --out data-us` (about 60,000 API units the first time, for about 19,000 tickers; the raw cache makes reruns free).
 2. Build the universe: `python -m eodhd_lean_lake universe --market us --data data-us --top 1000 --start 2006-01-01`.
 3. Run the three tests:
 
