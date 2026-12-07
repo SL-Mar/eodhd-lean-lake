@@ -129,7 +129,7 @@ def _piece(s: Series, lo: int, hi: int, final: bool) -> Series:
 
 def restore_raw_volume(s: Series, rep: dict) -> None:
     """If volume does not jump at large splits, the vendor already split-adjusted it."""
-    splits = sorted(s.splits + s.volume_only_splits)
+    splits = sorted(e for e in s.splits + s.volume_only_splits if e[0] <= s.dates[-1])  # a later split restores nothing
     votes = []
     for d, a, b in splits:
         i = bisect.bisect_left(s.dates, d)

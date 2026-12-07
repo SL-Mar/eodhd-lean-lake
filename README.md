@@ -49,6 +49,8 @@ Dropping a stock because its data looks wrong is not neutral: on EODHD's US data
 
 A company with more than 5% of its bars repaired stays in the data but is never selected into a universe.
 
+On US data, the universe also passes over a month whose value traded cannot be real. EODHD files some home-market lines under US codes (HSBC's London line in pence as HSBA, Sberbank's Moscow line in roubles as SBER), whose value traded is in the wrong currency and can rank first: such a line misses its home market's holidays, so a month with four or more short gaps in trading over the last year, while the company already traded at its current level, is skipped. So is a month whose value traded exceeds 1,000 times the 500th company's (the Nasdaq Composite index is filed as a stock; no real company has exceeded 303 times). Both checks use only bars up to the decision day and the same rule for listed and delisted companies; the report lists the companies passed over. They are off for Paris, where the top 250 reaches small caps that do not trade every day.
+
 ## Run it in LEAN
 
 ```bash

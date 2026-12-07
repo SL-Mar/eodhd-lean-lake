@@ -21,10 +21,11 @@ class Market:
     lean: str         # LEAN market folder and Market name
     currency: str
     venues: frozenset = frozenset()  # listing venues kept (empty: all); EODHD's US list also holds OTC names
+    plausibility: bool = False       # universe checks on value traded (plausibility.py), calibrated on US data
 
 
 MARKETS = {
-    "us": Market("us", "US", "usa", "USD", frozenset({"NYSE", "NASDAQ", "NYSE MKT", "AMEX", "NYSE ARCA", "BATS"})),
+    "us": Market("us", "US", "usa", "USD", frozenset({"NYSE", "NASDAQ", "NYSE MKT", "AMEX", "NYSE ARCA", "BATS"}), True),
     "fr": Market("fr", "PA", "euronext", "EUR"),
 }
 
