@@ -22,7 +22,7 @@ cp "$algo" "$here/euronext.py" "$here/universe_file.py" "$work/algorithm/"
 shift $(( $# < 2 ? $# : 2 ))
 params="$(python3 -c 'import json,sys; print(json.dumps(dict(a.split("=",1) for a in sys.argv[1:])))' "$@")"
 tag="$(printf '%s' "$*" | tr -c 'A-Za-z0-9.-' '_')"
-python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); n=sys.argv[2]; c["algorithm-type-name"]=n; c["algorithm-location"]=f"/LeanWork/algorithm/{n}.py"; c["parameters"]=json.loads(sys.argv[3]); json.dump(c,open(sys.argv[4],"w"),indent=2)' \
+python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); n=sys.argv[2]; c["algorithm-type-name"]=n; c["algorithm-location"]=f"/LeanWork/algorithm/{n}.py"; c["parameters"]=json.loads(sys.argv[3]); c["object-store-root"]="/LeanWork/results/storage"; json.dump(c,open(sys.argv[4],"w"),indent=2)' \
   "$here/lean-config.json" "$name" "$params" "$work/config.json"
 mkdir -p "$here/results/${name}${tag:+-$tag}"
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$work:/LeanWork" -v "$here/results/${name}${tag:+-$tag}:/LeanWork/results" "$image" \

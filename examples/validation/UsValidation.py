@@ -6,6 +6,10 @@
 # The membership file comes from `eodhd-lean-lake universe --market us`: in the cloud, upload it to
 # the Object Store under the key in the `universe` parameter; locally it is read from data/universes.
 # A "Coverage" chart counts members without a price at each rebalance (names the data cannot find).
+# The equity after each daily bar is saved to the Object Store as validation/<test>-equity.json, so
+# both runs are compared at the same moment of each day (charts are resampled by the cloud).
+import json
+
 from AlgorithmImports import *
 from universe_file import company_symbol, load_universe
 
@@ -42,6 +46,7 @@ class UsValidation(QCAlgorithm):
         self.set_security_initializer(lambda security: security.set_fee_model(BpsFee()))
         self.pending: list[Symbol] = []
         self.month = None
+        self.daily: dict[str, float] = {}
         if self.test == "universe":
             self.decisions, self.companies = load_universe(self._universe_path(self.get_parameter("universe", "usa-top1000-all.json")))
             self.decisions = [(d, ids) for d, ids in self.decisions if start <= d <= end]
@@ -58,6 +63,7 @@ class UsValidation(QCAlgorithm):
         return f"{Globals.data_folder}/universes/{name}"
 
     def on_data(self, data: Slice) -> None:
+        self.daily[self.time.date().isoformat()] = self.portfolio.total_portfolio_value
         if self.pending:
             ready = [s for s in self.pending if self.securities[s].price > 0 and self.securities[s].is_tradable]
             self.plot("Coverage", "members without a price", len(self.pending) - len(ready))
@@ -99,4 +105,5 @@ class UsValidation(QCAlgorithm):
         return sorted(scores, key=scores.get, reverse=True)[:MOMENTUM_TOP]
 
     def on_end_of_algorithm(self) -> None:
+        self.object_store.save(f"validation/{self.test}-equity.json", json.dumps(self.daily))
         self.debug(f"FINAL {self.test} equity USD {self.portfolio.total_portfolio_value:,.0f}")

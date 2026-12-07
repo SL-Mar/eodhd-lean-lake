@@ -178,3 +178,14 @@ def test_report_measures_the_bias_and_books_the_delisting_loss(tmp_path):
 
 def test_us_share_classes_use_lean_spelling():
     assert lean_ticker(MARKETS["us"], "BRK-B") == "brk.b" and lean_ticker(MARKETS["fr"], "AB-C") == "ab-c"
+
+
+def test_warrants_rights_and_units_filed_as_common_stock_are_dropped(tmp_path):
+    raw = tmp_path / "raw"
+    (raw / "lists").mkdir(parents=True)
+    rows = [dict(Code=c, Type="Common Stock", Exchange=e, Name=n) for c, e, n in (
+        ("SBNY", "NASDAQ", "Signature Bank"), ("SBNYW", "NASDAQ", "Signature Bank WT PUR COM STK"),
+        ("ACHR-WT", "NYSE", "Archer Aviation Inc. WT"), ("ABCDU", "NASDAQ", "Acquisition Corp Unit"),
+        ("EPD", "NYSE", "Enterprise Products Partners L.P. Common Units"), ("XYZR", "NYSE", "Rights Issue Co Rights"))]
+    (raw / "lists" / "US.active.json").write_text(json.dumps({"status": 200, "data": rows}))
+    assert set(listing(offline(tmp_path), MARKETS["us"], delisted=False)) == {"SBNY", "EPD"}

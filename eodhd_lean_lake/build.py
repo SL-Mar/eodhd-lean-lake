@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,11 +34,24 @@ def lean_ticker(market: Market, code: str) -> str:
     return (code.replace("-", ".") if market.key == "us" else code).lower()
 
 
+_US_NOT_SHARES = re.compile(r"-(WT|WS|U|UN|R|RT)$")       # NYSE-style warrant, unit and right suffixes
+_NAME_NOT_SHARES = re.compile(r"\b(WTS?|WARRANTS?|RIGHTS?)\b", re.I)
+
+
+def _is_share(market: Market, row: dict) -> bool:
+    """EODHD files some warrants, rights and units as Common Stock (US: about 1,000 of 23,000)."""
+    code, name = row["Code"], row.get("Name") or ""
+    if market.key == "us" and (_US_NOT_SHARES.search(code) or (
+            row.get("Exchange") == "NASDAQ" and len(code) == 5 and code[4] in "WRU")):  # NASDAQ fifth letter
+        return False
+    return not _NAME_NOT_SHARES.search(name)
+
+
 def listing(store: RawStore, market: Market, delisted: bool) -> dict[str, dict]:
     """Common stocks of the exchange, keyed by code. EODHD lists delisted names separately."""
     return {r["Code"]: r for r in store.listing(market.exchange, delisted)
             if isinstance(r, dict) and r.get("Type") == "Common Stock" and isinstance(r.get("Code"), str)
-            and (not market.venues or r.get("Exchange") in market.venues)}
+            and (not market.venues or r.get("Exchange") in market.venues) and _is_share(market, r)}
 
 
 def _vendor_gap(lin: Lineage) -> float:
