@@ -60,7 +60,9 @@ A ten-year buy and hold of Paris stocks on the official `quantconnect/lean` Dock
 
 ## Run it on QuantConnect's cloud
 
-QuantConnect's cloud has no Paris equities, and it cannot read a data folder you built. It can read your organization's Object Store. `qc-export` writes, for every company that was ever a member of a universe, one zipped CSV of daily bars adjusted for splits and dividends, plus the universe file; `--upload` sends them with the LEAN CLI you are logged in with:
+QuantConnect's cloud has no Paris equities, and it cannot read a data folder you built. It can read your organization's Object Store. `qc-export` writes, for every company that was ever a member of a universe, one zipped CSV of daily bars adjusted for splits and dividends, plus the universe file; `--upload` sends them with the LEAN CLI.
+
+Once, set up the LEAN CLI: `pip install lean`, then `lean login` (your QuantConnect user id and API token, from your account page), then `lean init` in an empty folder. That folder is the `--workspace` below; the files go to the organization chosen during `lean init`.
 
 ```bash
 python -m eodhd_lean_lake qc-export --market fr --data data \
@@ -68,7 +70,7 @@ python -m eodhd_lean_lake qc-export --market fr --data data \
     --upload --workspace ~/my-lean-folder          # a folder where `lean init` was run
 ```
 
-The Paris top 250 since 2015 is about 600 companies, 20 MB; wait a minute after the upload before starting a backtest, as a backtest launched seconds after it may not see the last files. Then create a cloud project with [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py): it reads the bars as custom data, rebalances monthly and sells a company at its last close when it delists. The files go to **your own** Object Store only: EODHD data is licensed to the key holder, so do not share or publish them.
+The Paris top 250 since 2015 is about 600 companies, 20 MB, a few minutes to upload. To check what arrived, run `lean cloud object-store ls eodhd/euronext` from the workspace: one `.zip` per company and `universe.json`. After a rebuild, run the same command again: it overwrites the same keys. Wait a minute after an upload before starting a backtest, as a backtest launched seconds after it may not see the last files. Then create a cloud project with [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py): it reads the bars as custom data, rebalances monthly and sells a company at its last close when it delists. The files go to **your own** Object Store only: EODHD data is licensed to the key holder, so do not share or publish them.
 
 Checked: on the Paris top 250 from 2015 to 2025, with 10 basis points of fees per trade, the cloud run and a local LEAN run on the same files give the same result to the cent (2.342% a year, 5,504 orders). This is a check of the export, not a strategy: the same equal-weight rule returned 6.0% a year over 2005 to 2025 (below), a period that includes the stronger years before 2015.
 
@@ -76,9 +78,7 @@ Custom data is not equity data: LEAN sees adjusted prices only (no split events,
 
 ### Use it in your own QuantConnect algorithm
 
-**1. Once: the LEAN CLI.** `pip install lean`, then `lean login` (your QuantConnect user id and API token, from your account page), then `lean init` in an empty folder: that folder is the `--workspace` of `qc-export --upload`.
-
-**2. What is uploaded.** In your organization's Object Store, under `eodhd/<lean market>/` (`eodhd/euronext/` for Paris):
+**1. What is uploaded.** In your organization's Object Store, under `eodhd/<lean market>/` (`eodhd/euronext/` for Paris):
 
 | Key | Content |
 |---|---|
@@ -87,7 +87,7 @@ Custom data is not equity data: LEAN sees adjusted prices only (no split events,
 
 A company id is the ticker in capitals (`MC`). An earlier company that used a ticker now held by another gets a suffix (`RE.1`), so each company keeps its own history.
 
-**3. Read the bars.** A custom data class pointing at the Object Store, then `add_data` with a company id:
+**2. Read the bars.** A custom data class pointing at the Object Store, then `add_data` with a company id:
 
 ```python
 from AlgorithmImports import *
@@ -123,9 +123,9 @@ class MyParisAlgorithm(QCAlgorithm):
 
 Keep the key in the form `eodhd/euronext/{config.symbol.value}.zip`: the file name is the company id.
 
-**4. Read the universe.** `json.loads(self.object_store.read("eodhd/euronext/universe.json"))` gives the monthly members; `add_data` each id you need. [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py) does this for the whole top 250.
+**3. Read the universe.** `json.loads(self.object_store.read("eodhd/euronext/universe.json"))` gives the monthly members; `add_data` each id you need. [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py) does this for the whole top 250.
 
-**5. Run it.** On quantconnect.com, create a Python project, paste your algorithm (or `ParisCloud.py`) into `main.py`, and press Backtest. Parameters are set in the project's parameter panel.
+**4. Run it.** On quantconnect.com, create a Python project, paste your algorithm (or `ParisCloud.py`) into `main.py`, and press Backtest. Parameters are set in the project's parameter panel.
 
 Three things differ from QuantConnect's US equities:
 
