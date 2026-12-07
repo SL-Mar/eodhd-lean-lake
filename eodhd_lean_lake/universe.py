@@ -105,7 +105,7 @@ def select(data: list[dict], ends: dict[str, str], top: int, unreliable: set[str
         if c["name"] in unreliable or (survivors_only and not c["alive"]):
             continue
         for m, s in c["months"].items():
-            if m >= first_month and s["date"] == ends[m] and s["history"] >= MIN_HISTORY and s["close"] >= MIN_PRICE and s["dvol"] > 0:
+            if m >= first_month and s["date"] == ends.get(m) and s["history"] >= MIN_HISTORY and s["close"] >= MIN_PRICE and s["dvol"] > 0:
                 by_month[m].append((s["dvol"], c["alive"], c["name"], c))
     out = {}
     for m, ranked in sorted(by_month.items()):

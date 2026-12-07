@@ -159,6 +159,18 @@ def test_universe_keeps_dead_companies_counts_copies_once_and_skips_unreliable(t
     assert min(all_) >= DAYS[125]                          # 126 bars of history before the first selection
 
 
+def test_bars_after_the_market_data_end_are_ignored(tmp_path):
+    raw = tmp_path / "raw"
+    late = business_days(len(DAYS) + 40)                    # one company runs two months past the others
+    write_raw(raw, "LATE", [10.0] * len(late), 1e6, dates=late)
+    write_raw(raw, "A", [10.0] * len(DAYS), 2e6)
+    write_raw(raw, "B", [10.0] * len(DAYS), 3e6)
+    write_lists(raw, ["LATE", "A", "B"], [])
+    build(offline(tmp_path), "fr", tmp_path)
+    members = json.loads(build_universe(tmp_path, "euronext", 2, "2018-01-01", workers=1)["all"].read_text())["members"]
+    assert max(members) <= DAYS[-1]
+
+
 def test_membership_uses_only_past_bars(tmp_path):
     a = json.loads(market(tmp_path / "a")["all"].read_text())["members"]
     future = [5e6] * 450 + [1e3] * (len(DAYS) - 450)       # MID's volume dries up later
