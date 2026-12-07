@@ -1,3 +1,12 @@
+# Examples
+
+| File | What it shows | Where it runs |
+|---|---|---|
+| `ParisBuyAndHold.py` | five Paris stocks, one delisted, in LEAN (below) | local LEAN (`run_lean.sh`) |
+| `ParisUniverse.py` | the Paris top 250 each month, every company listed at the time or survivors only | local LEAN |
+| `qc/ParisCloud.py` | the same universe from your own Object Store | QuantConnect's cloud |
+| `validation/UsValidation.py` | three US tests run on QuantConnect's data and on EODHD data | both; results in [validation/VALIDATION.md](validation/VALIDATION.md) |
+
 # Paris stocks in LEAN
 
 An equal-weight buy and hold of five Paris stocks from 2015 to 2024, one of them (Albioma) delisted in September 2022. It shows LEAN running on Euronext data and handling a delisting: LEAN closes the position on the last trading day.
