@@ -71,7 +71,8 @@ python -m eodhd_lean_lake qc-export --market fr --data data \
     --upload --workspace ~/my-lean-folder          # a folder where `lean init` was run
 ```
 
-The Paris top 250 since 2015 is about 600 companies, 20 MB. Then create a cloud project with
+The Paris top 250 since 2015 is about 600 companies, 20 MB; wait a minute after the upload
+before starting a backtest, as a backtest launched seconds after it may not see the last files. Then create a cloud project with
 [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py): it reads the bars as custom data, rebalances
 monthly and sells a company at its last close when it delists. The files go to **your own**
 Object Store only: EODHD data is licensed to the key holder, so do not share or publish them.
