@@ -1,0 +1,70 @@
+# US validation: QuantConnect data against eodhd-lean-lake data
+
+The same algorithm (`UsValidation.py`) runs on QuantConnect's cloud with QuantConnect's US data,
+and in local LEAN on data built by `eodhd-lean-lake` from EODHD. Same code, same fees (5 bps),
+same cash; only the data differs. Run December 2026.
+
+| Test | Period | QuantConnect | eodhd-lean-lake | Gap |
+|---|---|---|---|---|
+| 1. 50 large companies, equal weight, monthly | 2016-01-04 to 2025-12-31 | 15.64% a year, 1,075 orders, drawdown 29.9% | 15.67% a year, 1,074 orders, drawdown 29.9% | +0.03 points a year; final wealth +0.25% |
+| 2. Point-in-time top 1000, 12-1 momentum top 50 | 2016 to 2025 | pending | pending | |
+| 3. Failed and acquired companies, 2021 to 2024, without SBNY and BBBY | 2021-01-04 to 2024-12-31 | 7.48% a year, 257 orders, net +33.4% | 8.06% a year, 260 orders, net +36.3% | +0.58 points a year, explained below |
+
+## Test 1 in detail
+
+* 293 of 297 sampled orders fall on the same day for the same company, in the same direction.
+* Monthly returns: correlation 0.988, mean absolute gap 0.46 points. The largest gaps come in
+  pairs of opposite sign in consecutive months: QuantConnect resamples its equity chart (2,600
+  points over ten years), so month ends fall on different days. The data is not the cause.
+* Fill prices: within a company, the ratio between the two adjusted prices varies by a median of
+  0.22% over ten years (dividend adjustment rounding). A constant ratio is expected: the two
+  sources adjust to different end dates.
+* **Spin-offs are missing at EODHD.** AT&T's ratio moves 12.6% between 2016 and 2025: the
+  WarnerMedia spin-off (April 2022) appears in neither EODHD's splits nor its dividends, so the
+  adjusted history and a LEAN holder's return miss its value. QuantConnect folds spin-offs into its
+  price factor. Smaller moves of the same kind: Honeywell 1.8%, Pfizer 1.3%.
+
+## Test 3 in detail
+
+EODHD has neither Signature Bank nor Bed Bath & Beyond (below), so both sides ran without them
+(`skip=SBNY,BBBY`): eight companies, equal weight, monthly. Each failed or acquired company was
+sold by LEAN's delisting liquidation on both sides:
+
+| Company | Last session | QuantConnect exit | eodhd-lean-lake exit |
+|---|---|---|---|
+| SVB Financial (SIVB) | 2023-03-09 | 2023-03-28 at 106.04 | 2023-03-10 at 106.04 |
+| First Republic (FRC) | 2023-04-28 | 2023-05-03 at 1.82 | 2023-05-03 at 3.51 |
+| Twitter (TWTR) | 2022-10-27 | 2022-10-29 at 53.78 | 2022-10-28 at 53.70 |
+| Activision Blizzard (ATVI) | 2023-10-12 | 2023-10-14 at 94.42 | 2023-10-14 at 94.42 |
+
+Where the 0.58 points come from:
+
+* **First Republic, +$196k for EODHD.** EODHD's last two bars (1 and 2 May 2023) repeat the
+  28 April close of 3.51 with no range, the second with no volume; QuantConnect has a trade at 1.82
+  after the seizure. EODHD's exit is the more generous one.
+* **Twitter, +$658k for EODHD, not a data difference.** The cloud placed no Twitter order in the
+  April and August 2022 rebalances; local LEAN sold 12,165 and 599 shares. A probe of
+  QuantConnect's raw Twitter bars over both windows gives the same closes and volumes as EODHD
+  (39.30 on 1 April, 49.98 on 4 April). The difference comes from the engine (cloud LEAN against
+  the local LEAN image), not from the data.
+* SVB and Activision exits differ by less than $5k each.
+
+With Signature Bank and Bed Bath included, the cloud run lost 4.13% a year (307 orders): Bed
+Bath was sold at 0.08.
+
+## What EODHD lacks (US)
+
+* **Signature Bank** is in none of EODHD's lists, active or delisted; only its preferred shares
+  and warrants are.
+* **Bed Bath & Beyond's history is missing.** BBBY.US holds Overstock (now Beyond) from its 2002
+  listing, and BBBY_old, labelled "Bed Bath & Beyond Inc", holds the same Overstock bars.
+* **Spin-offs** (AT&T and WarnerMedia, above).
+
+## Findings fixed in the tool
+
+* EODHD files about 1,000 US warrants, rights and units as Common Stock (SBNYW is "Signature Bank
+  WT"). The build now drops them.
+* EODHD keeps about 1,500 earlier holders of reused US tickers under `<code>_old`, `<code>_old1`,
+  ... The build now writes them as LEAN's earlier holders of the ticker (`bbby.1`), starts the
+  current holder after the earlier one's last bar, and skips an `_old` code that repeats the current
+  code's bars (BBBY_old).

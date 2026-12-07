@@ -6,6 +6,8 @@
 # The membership file comes from `eodhd-lean-lake universe --market us`: in the cloud, upload it to
 # the Object Store under the key in the `universe` parameter; locally it is read from data/universes.
 # A "Coverage" chart counts members without a price at each rebalance (names the data cannot find).
+# `skip` (comma-separated tickers) leaves out companies one data source does not have, so both runs
+# hold the same names: EODHD has neither Signature Bank nor Bed Bath & Beyond (test=delist).
 # The equity after each daily bar is saved to the Object Store as validation/<test>-equity.json, so
 # both runs are compared at the same moment of each day (charts are resampled by the cloud).
 import json
@@ -55,6 +57,8 @@ class UsValidation(QCAlgorithm):
                 company_symbol(self, self.companies[c], Market.USA)
         else:
             names = [dict(ticker=t, alive=True) for t in LARGE] if self.test == "large" else DELIST
+            skip = {t.strip().upper() for t in self.get_parameter("skip", "").split(",") if t.strip()}
+            names = [c for c in names if c["ticker"] not in skip]
             self.fixed = [company_symbol(self, c, Market.USA) for c in names]
 
     def _universe_path(self, name: str) -> str:

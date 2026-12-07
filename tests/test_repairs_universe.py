@@ -189,3 +189,38 @@ def test_warrants_rights_and_units_filed_as_common_stock_are_dropped(tmp_path):
         ("EPD", "NYSE", "Enterprise Products Partners L.P. Common Units"), ("XYZR", "NYSE", "Rights Issue Co Rights"))]
     (raw / "lists" / "US.active.json").write_text(json.dumps({"status": 200, "data": rows}))
     assert set(listing(offline(tmp_path), MARKETS["us"], delisted=False)) == {"SBNY", "EPD"}
+
+
+def test_earlier_holder_code_joins_the_ticker_and_the_new_holder_starts_after_it(tmp_path):
+    raw = tmp_path / "raw"
+    old_days, all_days = DAYS[:300], DAYS
+    write_raw(raw, "BB_old", [5.0] * 300, dates=old_days)               # the first company, gone
+    write_raw(raw, "BB", [20.0 + 0.01 * i for i in range(len(all_days))], dates=all_days)  # vendor gives the new holder its older bars too
+    write_lists(raw, ["BB"], ["BB_old"])
+    (r,) = build(offline(tmp_path), "fr", tmp_path)
+    base = tmp_path / "equity" / "euronext"
+    assert r["codes"] == ["BB", "BB_old"] or sorted(r["codes"]) == ["BB", "BB_old"]
+    assert [(c["map_file"], c["first"], c["last"]) for c in r["companies"]] == [("bb.1", DAYS[0], DAYS[299]), ("bb", DAYS[300], DAYS[-1])]
+    assert not r["delisted"] and not (base / "daily" / "bb_old.zip").exists()
+    dates, closes, _ = lf.read_daily_bars(base / "daily", "bb")
+    assert len(dates) == len(DAYS) and closes[299] == pytest.approx(5.0)
+
+
+def test_named_ticker_brings_its_earlier_holders(tmp_path):
+    raw = tmp_path / "raw"
+    write_raw(raw, "BB_old", [5.0] * 100, dates=DAYS[:100])
+    write_raw(raw, "BB", [20.0] * 200, dates=DAYS[100:300])
+    write_lists(raw, ["BB"], ["BB_old"])
+    (r,) = build(offline(tmp_path), "fr", tmp_path, codes=["BB"])
+    assert [c["map_file"] for c in r["companies"]] == ["bb.1", "bb"]
+
+
+def test_old_code_repeating_the_current_bars_is_a_copy_not_an_earlier_holder(tmp_path):
+    raw = tmp_path / "raw"
+    closes = [20.0 + 0.01 * i for i in range(300)]
+    write_raw(raw, "BB_old", closes[:250], dates=DAYS[:250])
+    write_raw(raw, "BB", closes, dates=DAYS[:300])
+    write_lists(raw, ["BB"], ["BB_old"])
+    (r,) = build(offline(tmp_path), "fr", tmp_path)
+    assert r["copies_skipped"] == ["BB_old"] and r["codes"] == ["BB"]
+    assert [(c["map_file"], c["first"]) for c in r["companies"]] == [("bb", DAYS[0])]
