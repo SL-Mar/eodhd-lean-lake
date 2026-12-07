@@ -94,7 +94,7 @@ US data built by this tool ([examples/validation/VALIDATION.md](examples/validat
 |---|---|---|
 | 50 large US companies, equal weight, monthly | 15.64% a year | 15.67% a year |
 | Point-in-time top 1000, 50 best 12-1 month performers, monthly | 21.06% a year | 20.44% a year |
-| Six failed or acquired companies and four survivors, 2021 to 2024 | 7.48% a year | 8.06% a year |
+| Four failed or acquired companies (SVB, First Republic, Twitter, Activision) and four survivors, 2021 to 2024 | 7.48% a year | 8.06% a year |
 
 Every gap is traced in the report: one exit price, two trades placed by one engine and not the
 other, and the limits below.
