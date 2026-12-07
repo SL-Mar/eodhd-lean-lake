@@ -77,6 +77,9 @@ before starting a backtest, as a backtest launched seconds after it may not see 
 monthly and sells a company at its last close when it delists. The files go to **your own**
 Object Store only: EODHD data is licensed to the key holder, so do not share or publish them.
 
+Checked: on the Paris top 250 from 2015 to 2025, the cloud run and a local LEAN run on the same
+files give the same result to the cent (2.342% a year, 5,504 orders).
+
 Custom data is not equity data: LEAN sees adjusted prices only (no split events, no raw prices),
 and an order fills on the next bar.
 
