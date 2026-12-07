@@ -20,7 +20,7 @@ SENTINEL_PRICE = 999_990.0  # EODHD fills some missing sessions with 999999.9999
 class Event:
     date: str
     factor: float
-    kind: str  # "split" or "div"
+    kind: str  # "split", "div" or "break" (a level break neutralized by the build)
 
 
 @dataclass
@@ -34,6 +34,7 @@ class Series:
     vendor_adjusted: list[float] = field(default_factory=list)
     volumes: list[int] = field(default_factory=list)
     splits: list[tuple[str, float, float]] = field(default_factory=list)
+    volume_only_splits: list[tuple[str, float, float]] = field(default_factory=list)  # phantom for prices, real for volume
     dividends: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 

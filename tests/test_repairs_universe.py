@@ -236,3 +236,64 @@ def test_old_code_repeating_the_current_bars_is_a_copy_not_an_earlier_holder(tmp
     (r,) = build(offline(tmp_path), "fr", tmp_path)
     assert r["copies_skipped"] == ["BB_old"] and r["codes"] == ["BB"]
     assert [(c["map_file"], c["first"]) for c in r["companies"]] == [("bb", DAYS[0])]
+
+
+def test_bars_before_a_level_break_are_never_used_for_selection(tmp_path):
+    # Europlasma's case: the vendor's early prices are on a wrong scale (x1000 here), so the value traded
+    # there is absurd and would rank first. The company competes only from its last level break onward.
+    raw = tmp_path / "raw"
+    write_raw(raw, "SCALE", [10_000.0] * 300 + [10.0] * 300, [1e6] * 300 + [1.5e7] * 300)  # value 1e10 -> 1.5e8
+    write_raw(raw, "BIG", [100.0] * len(DAYS), 1e6)
+    write_raw(raw, "MID", [50.0] * len(DAYS), 1e6)
+    write_lists(raw, ["SCALE", "BIG", "MID"], [])
+    build(offline(tmp_path), "fr", tmp_path)
+    manifest = json.loads((tmp_path / "equity" / "euronext" / "manifest.json").read_text())
+    (scale,) = [c for t in manifest["tickers"] for c in t["companies"] if c["map_file"] == "scale"]
+    assert scale["level_breaks"] == [DAYS[300]]
+    members = json.loads(build_universe(tmp_path, "euronext", 2, "2018-01-01", workers=1)["all"].read_text())["members"]
+    with_scale = sorted(d for d, ids in members.items() if "SCALE" in ids)
+    assert with_scale and min(with_scale) >= DAYS[300 + 125]   # 126 bars after the break, then it ranks first
+    assert all(ids == ["BIG", "MID"] for d, ids in members.items() if d < DAYS[300])
+
+
+def test_a_level_break_with_continuous_value_traded_is_a_real_event(tmp_path):
+    # Atos's case: the price falls 100 times in a day (a dilution) but the value traded does not jump,
+    # so the earlier bars are on the right scale and the company stays selectable before the break.
+    raw = tmp_path / "raw"
+    write_raw(raw, "REAL", [10_000.0] * 300 + [100.0] * 300, [1e6] * 300 + [1e8] * 300)
+    write_raw(raw, "BIG", [100.0] * len(DAYS), 1e6)
+    write_raw(raw, "MID", [50.0] * len(DAYS), 1e6)
+    write_lists(raw, ["REAL", "BIG", "MID"], [])
+    build(offline(tmp_path), "fr", tmp_path)
+    members = json.loads(build_universe(tmp_path, "euronext", 2, "2018-01-01", workers=1)["all"].read_text())["members"]
+    assert any("REAL" in ids for d, ids in members.items() if d < DAYS[300])
+
+
+def test_a_renamed_copy_with_rounding_differences_counts_once(tmp_path):
+    # Total traded as FP until 2021 and EODHD keeps FP as a delisted copy of TTE; the two copies'
+    # prices differ in the seventh digit, which must not make them two companies.
+    raw = tmp_path / "raw"
+    closes = [100.0 + 0.37 * (i % 7) for i in range(len(DAYS))]
+    write_raw(raw, "NEW", closes, 1e6)
+    write_raw(raw, "OLD", [c * (1 + 3e-6) for c in closes[:500]], 1e6, dates=DAYS[:500])
+    write_raw(raw, "MID", [50.0] * len(DAYS), 1e6)
+    write_lists(raw, ["NEW", "MID"], ["OLD"])
+    build(offline(tmp_path), "fr", tmp_path)
+    members = json.loads(build_universe(tmp_path, "euronext", 2, "2018-01-01", workers=1)["all"].read_text())["members"]
+    assert all(set(ids) == {"NEW", "MID"} for ids in members.values())
+
+
+def test_volume_is_restored_for_a_split_the_vendor_applied_only_to_adjusted_prices(tmp_path):
+    # Atos's 2024 rights issue: EODHD declares a split, its raw close does not show it, but its adjusted
+    # close and its volume do. The price ignores the split; the volume is restored for it.
+    raw = tmp_path / "raw"
+    raw.mkdir(parents=True)
+    n, k = 100, 50
+    eod = [dict(date=d, open=10.0, high=10.1, low=9.9, close=10.0, adjusted_close=10.0 * (100 if i < k else 1),
+                volume=1000) for i, d in enumerate(DAYS[:n])]
+    for kind, body in (("eod", eod), ("splits", [dict(date=DAYS[k], split="1.000000/100.000000")]), ("div", [])):
+        (raw / f"ATOS.{kind}.json").write_text(json.dumps({"status": 200, "data": body}))
+    (r,) = build(offline(tmp_path), "fr", tmp_path, codes=["ATOS"], include_delisted=False)
+    assert r["companies"][0]["repairs"] == {"phantom_split_ignored": 1, "volume_unadjusted": 1}
+    _, _, volumes = lf.read_daily_bars(tmp_path / "equity" / "euronext" / "daily", "atos")
+    assert volumes[0] == 100_000 and volumes[-1] == 1000

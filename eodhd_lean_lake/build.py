@@ -148,7 +148,8 @@ def build_ticker(store: RawStore, market: Market, code: str | list[str], root: P
     dropped = sum(n.startswith("placeholder bar") for n in all_notes)
     notes = [n for n in all_notes if not n.startswith("placeholder bar")] + ([f"{dropped} placeholder bars dropped"] if dropped else [])
     companies = [dict(map_file=ticker + p.suffix, first=p.series.dates[0], last=p.series.dates[-1],
-                      bars=len(p.series.dates), events=len(p.events), unreliable=p.unreliable, repairs=p.repairs)
+                      bars=len(p.series.dates), events=len(p.events), unreliable=p.unreliable, repairs=p.repairs,
+                      **({"level_breaks": p.breaks} if p.breaks else {}))
                  for p in parts]
     return dict(symbol=symbol, status="ok", codes=[c for c in codes if c not in copies], copies_skipped=copies, bars=sum(c["bars"] for c in companies), first=parts[0].series.dates[0],
                 last=last.series.dates[-1], delisted=delisted, adjustment="derived from declared splits and dividends",

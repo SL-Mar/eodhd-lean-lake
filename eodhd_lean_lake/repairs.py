@@ -28,7 +28,7 @@ import math
 import statistics
 from dataclasses import dataclass, field
 
-from .events import Event, Series, build_events, derive_adjusted
+from .events import SENTINEL_PRICE, Event, Series, build_events, derive_adjusted
 
 PHANTOM_MIN_LOG = 0.20
 FOREIGN_EVENT_DAYS = 365
@@ -56,6 +56,11 @@ class Lineage:
     @property
     def unreliable(self) -> bool:
         return bool(self.repairs.get("unreliable"))
+
+    @property
+    def breaks(self) -> list[str]:
+        """Dates of the level breaks the build neutralized."""
+        return sorted(e.date for e in self.events if e.kind == "break")
 
 
 def _count(rep: dict, key: str, n: int = 1) -> None:
@@ -86,7 +91,20 @@ def drop_phantom_splits(s: Series, rep: dict) -> None:
             kept.append((d, a, b))
         else:
             _count(rep, "phantom_split_ignored")
+            if _vendor_applied(s, i, expected):
+                s.volume_only_splits.append((d, a, b))
     s.splits = kept
+
+
+def _vendor_applied(s: Series, i: int, expected: float) -> bool:
+    """EODHD's adjusted close moves against its close by the split ratio at the split: the vendor applied
+    the split to adjusted prices and volume though not to raw prices (Atos's 2024 rights issue).
+    When its prices already include the split (Euro Disney's 2007 one), the ratio does not move."""
+    def ratio(k: int) -> float | None:
+        c, v = s.closes[k], s.vendor_adjusted[k]
+        return v / c if c > 0 and 0 < v < SENTINEL_PRICE else None
+    pre, post = ratio(i - 1), ratio(i)
+    return pre is not None and post is not None and abs(math.log(pre / post) - expected) < 0.5 * abs(expected)
 
 
 def reuse_cuts(s: Series) -> list[int]:
@@ -111,8 +129,9 @@ def _piece(s: Series, lo: int, hi: int, final: bool) -> Series:
 
 def restore_raw_volume(s: Series, rep: dict) -> None:
     """If volume does not jump at large splits, the vendor already split-adjusted it."""
+    splits = sorted(s.splits + s.volume_only_splits)
     votes = []
-    for d, a, b in s.splits:
+    for d, a, b in splits:
         i = bisect.bisect_left(s.dates, d)
         if abs(math.log(a / b)) < math.log(1.5) or i < 20 or i + 20 > len(s.dates):
             continue
@@ -121,7 +140,7 @@ def restore_raw_volume(s: Series, rep: dict) -> None:
             jump = math.log(post / pre)
             votes.append(abs(jump - math.log(a / b)) > abs(jump))
     if votes and sum(votes) * 2 > len(votes):
-        for d, a, b in s.splits:
+        for d, a, b in splits:
             for k in range(bisect.bisect_left(s.dates, d)):
                 s.volumes[k] = int(round(s.volumes[k] * b / a))
         _count(rep, "volume_unadjusted")
