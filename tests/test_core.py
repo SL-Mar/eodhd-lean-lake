@@ -8,6 +8,7 @@ from eodhd_lean_lake import lean_format as lf
 from eodhd_lean_lake.build import MARKETS, build
 from eodhd_lean_lake.client import BudgetExceeded, Client, KeyRefused, MissingKey
 from eodhd_lean_lake.events import build_events, derive_adjusted, series_from_payloads
+from eodhd_lean_lake.store import RawStore
 
 
 class Reply(io.BytesIO):
@@ -83,6 +84,16 @@ def test_series_drops_unusable_bars_and_records_bad_splits():
     assert len(s.dates) == 4 and s.notes and s.dividends == []
 
 
+def store(tmp_path, routes_, budget=10_000):
+    return RawStore(tmp_path / "raw", Client("t", budget=budget, opener=opener(routes_)))
+
+
+def with_events(path, url):
+    if path.startswith("splits/"):
+        return SPLITS
+    return DIVS if path.startswith("div/") else routes(path, url)
+
+
 def routes(path, url):
     if path == "exchange-symbol-list/PA":
         if "delisted=1" in url:
@@ -94,7 +105,7 @@ def routes(path, url):
 
 
 def test_build_writes_lean_tree_for_france_with_delisted_names(tmp_path):
-    reports = build(Client("t", opener=opener(routes)), "fr", tmp_path)
+    reports = build(store(tmp_path, routes), "fr", tmp_path)
     by = {r["symbol"]: r for r in reports}
     assert set(by) == {"GONE.PA", "LIVE.PA"} and by["GONE.PA"]["delisted"] and not by["LIVE.PA"]["delisted"]
     base = tmp_path / "equity" / MARKETS["fr"].lean
@@ -105,27 +116,13 @@ def test_build_writes_lean_tree_for_france_with_delisted_names(tmp_path):
 
 
 def test_build_reports_tickers_without_bars_instead_of_failing(tmp_path):
-    reports = build(Client("t", opener=opener(routes)), "fr", tmp_path, codes=["NOBARS"], include_delisted=False)
+    reports = build(store(tmp_path, routes), "fr", tmp_path, codes=["NOBARS"], include_delisted=False)
     assert reports == [dict(symbol="NOBARS.PA", status="no_bars")]
 
 
-def test_vendor_fallback_rows_reproduce_vendor_adjustment(tmp_path):
-    dates = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
-    closes, vendor = [10.0, 10.0, 11.0, 12.0], [8.0, 9.0, 11.0, 12.0]
-    rows = lf.vendor_factor_rows(dates, closes, vendor)
-    lf.write_factor_file(tmp_path, "x", rows)
-    read = lf.read_factor_file(tmp_path, "x")
-    assert [round(c * lf.factor_at(read, d), 9) for d, c in zip(dates, closes)] == vendor
-
-
-def test_build_falls_back_to_vendor_factors_when_events_disagree(tmp_path):
-    bad_split = lambda path, url: [dict(date="2024-01-03", split="11/10")] if path.startswith("splits/") else routes(path, url)
-    flat = [dict(b, adjusted_close=b["close"]) for b in BARS]
-    data = lambda path, url: flat if path.startswith("eod/") else bad_split(path, url)
-    many = [dict(date=f"2023-12-{d:02d}", open=50, high=50, low=50, close=50, adjusted_close=50, volume=1) for d in range(1, 11)]
-    data2 = lambda path, url: many + flat if path.startswith("eod/") else data(path, url)
-    (r,) = build(Client("t", opener=opener(data2)), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
-    assert r["adjustment"] == "vendor" and r["worst_vs_vendor"] > 0.05 and "differ from EODHD" in r["notes"][-1]
+def test_adjustment_is_derived_and_the_vendor_gap_is_only_reported(tmp_path):
+    (r,) = build(store(tmp_path, with_events), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
+    assert r["adjustment"].startswith("derived") and r["worst_vs_vendor"] == pytest.approx(1 / 24, abs=1e-6)
 
 
 def test_placeholder_bars_are_dropped_and_noted():
@@ -134,13 +131,11 @@ def test_placeholder_bars_are_dropped_and_noted():
     assert len(s.dates) == 4 and "placeholder bar dropped on 2024-01-08" in s.notes
 
 
-def test_partial_rebuild_keeps_other_manifest_entries_and_flags_suspects(tmp_path):
-    flat = lambda path, url: [dict(b, adjusted_close=b["close"]) for b in BARS] if path.startswith("eod/") else routes(path, url)
-    build(Client("t", opener=opener(flat)), "fr", tmp_path)
-    wild = lambda path, url: [dict(b, adjusted_close=b["close"] * 3) for b in BARS[:2]] + BARS[2:] if path.startswith("eod/") else routes(path, url)
-    build(Client("t", opener=opener(wild)), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
+def test_partial_rebuild_keeps_other_manifest_entries(tmp_path):
+    build(store(tmp_path, routes), "fr", tmp_path)
+    build(store(tmp_path, routes), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
     entries = {t["symbol"]: t for t in json.loads((tmp_path / "equity" / "euronext" / "manifest.json").read_text())["tickers"]}
-    assert set(entries) == {"GONE.PA", "LIVE.PA"} and entries["LIVE.PA"]["suspect"] and not entries["GONE.PA"]["suspect"]
+    assert set(entries) == {"GONE.PA", "LIVE.PA"} and not entries["LIVE.PA"]["unreliable"]
 
 
 def test_factor_files_always_open_on_the_first_bar(tmp_path):
@@ -148,5 +143,5 @@ def test_factor_files_always_open_on_the_first_bar(tmp_path):
     rows = [("2024-01-03", 0.96, 0.25, 100.0)]
     assert lf.with_start_row(rows, "2024-01-02", 99.0) == [("2024-01-02", 0.96, 0.25, 99.0)] + rows
     assert lf.with_start_row([("2024-01-02", 0.5, 1.0, 1.0)], "2024-01-02", 1.0) == [("2024-01-02", 0.5, 1.0, 1.0)]
-    build(Client("t", opener=opener(routes)), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
-    assert (tmp_path / "equity" / "euronext" / "factor_files" / "live.csv").read_text().splitlines()[0] == "20240102,0.24,1,100"
+    build(store(tmp_path, with_events), "fr", tmp_path, codes=["LIVE"], include_delisted=False)
+    assert (tmp_path / "equity" / "euronext" / "factor_files" / "live.csv").read_text().splitlines()[0] == "20240102,0.96,0.25,100"

@@ -16,8 +16,8 @@ docker cp "$cid:/Lean/Data/symbol-properties" "$work/data/" >/dev/null
 docker rm "$cid" >/dev/null
 cp -r "$data/equity" "$work/data/"
 mkdir -p "$work/data/equity/usa/map_files"  # LEAN always opens the US map folder
-cp "$algo" "$here/euronext.py" "$work/algorithm/"
-[ -d "$data/selections" ] && cp -r "$data/selections" "$work/data/"
+cp "$algo" "$here/euronext.py" "$here/universe_file.py" "$work/algorithm/"
+[ -d "$data/universes" ] && cp -r "$data/universes" "$work/data/"
 (cd "$here/.." && python3 -m eodhd_lean_lake lean-config --market fr --lean-data "$work/data" >/dev/null)
 shift $(( $# < 2 ? $# : 2 ))
 params="$(python3 -c 'import json,sys; print(json.dumps(dict(a.split("=",1) for a in sys.argv[1:])))' "$@")"

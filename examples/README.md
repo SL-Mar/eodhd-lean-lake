@@ -32,27 +32,27 @@ On our build, LEAN ended at 349,721 EUR from 100,000. Recomputing the same portf
 
 # Survivorship bias on the Paris market
 
-`ParisTopLiquid.py` holds, each January, the 50 most traded Paris stocks of the past year, equally weighted. It runs the same rule on two universes:
+`ParisUniverse.py` holds, each month, every member of a point-in-time universe of the 250 most traded Paris stocks, equally weighted. It runs the same rule on two universes built by `eodhd-lean-lake universe`:
 
-- **point-in-time**: every stock listed at the time, including those that later disappeared (takeovers, mergers, nationalisation, failures);
-- **survivors only**: stocks still listed today, which is what most free or cheap datasets give you.
+- **point-in-time**: every company listed at the time, including those that later disappeared (takeovers, mergers, nationalisation, failures);
+- **survivors only**: companies still listed today, which is what most free or cheap datasets give you.
 
 ```bash
-python -m eodhd_lean_lake build --market fr --start 2008-01-01 --out data-full     # whole exchange, about 4,700 API units
-python -m eodhd_lean_lake select --market fr --data data-full --first 2010 --last 2024 --top 50
-examples/run_lean.sh data-full examples/ParisTopLiquid.py selection=euronext-top50-all.json
-examples/run_lean.sh data-full examples/ParisTopLiquid.py selection=euronext-top50-survivors.json
-python -m eodhd_lean_lake report "Point-in-time=examples/results/ParisTopLiquid-selection_euronext-top50-all.json/ParisTopLiquid.json" \
-  "Survivors only=examples/results/ParisTopLiquid-selection_euronext-top50-survivors.json/ParisTopLiquid.json" \
+python -m eodhd_lean_lake build --market fr --start 1999-01-01 --out data-full      # whole exchange, about 4,700 API units
+python -m eodhd_lean_lake universe --market fr --data data-full                       # monthly top 250 and the bias report
+examples/run_lean.sh data-full examples/ParisUniverse.py universe=euronext-top250-all.json
+examples/run_lean.sh data-full examples/ParisUniverse.py universe=euronext-top250-survivors.json
+python -m eodhd_lean_lake report "Point-in-time=examples/results/ParisUniverse-universe_euronext-top250-all.json/ParisUniverse.json" \
+  "Survivors only=examples/results/ParisUniverse-universe_euronext-top250-survivors.json/ParisUniverse.json" \
   --manifest data-full/equity/euronext/manifest.json --out survivorship.html
 ```
 
-Our run, 2010 to 2024, 1,000,000 EUR: point-in-time 8.6% a year (3.45 million), survivors only 9.5% a year (3.92 million). Same rule, same costs: the survivors-only backtest overstates the annual return by about one percentage point and the final wealth by 14%, because it never holds Alcatel-Lucent, Lafarge, Technip, Natixis, Suez, EDF and the other names that left the market.
+Our run, 2005 to 2025, 10 million EUR, with the fee assumption above: point-in-time **6.0% a year** (33.8 million), survivors only **7.3% a year** (44.0 million). Same rule, same costs: the survivors-only backtest overstates the annual return by 1.3 percentage points and the final wealth by 30%, because it never holds Alcatel-Lucent, Lafarge, Technip, Natixis, Suez, EDF and the other companies that left the market. The `universe` report measures the same gap without LEAN (monthly returns, no costs, `equal_weight` in `universes/euronext-top250-report.json`); an independent engine on the same data found 1.45 points a year.
 
 How the comparison is kept fair, and its limits:
 
-- Selection uses only data available on 31 December of the previous year (median daily traded value over 252 sessions).
-- Proceeds of a delisted stock are reinvested in the rest of the year's list the next session, so idle cash does not blur the comparison.
-- A renamed ticker that EODHD keeps as a delisted copy of the new code (same prices, same volumes) is counted once. A rename whose history EODHD did not copy is treated as an exit and a later re-entry under the new code.
-- 63 Paris tickers whose raw and adjusted prices disagree by more than 50% at EODHD are flagged in the manifest and left out of both universes.
+- Membership on the last trading day of each month uses only bars up to that day: at least 126 sessions of history, a close of at least 1 EUR, then the 250 highest medians of close x volume over the last 63 sessions. No lifetime statistic, so a company that fails next year is chosen exactly as an investor would have chosen it then.
+- Defects in the vendor data are repaired, not dropped (dropping them falls more often on dead companies and rebuilds the bias): see "What the build repairs" in the main README. A company with more than 5% of its bars repaired stays in the data but is never selected (12 on Paris).
+- A ticker later reused by another company is split into two LEAN securities (`<ticker>.1` for the earlier one), as in LEAN's own data. A renamed ticker that EODHD keeps as a delisted copy of the new code (same prices, same volumes) is counted once.
+- LEAN sells a delisted holding at its last price. The `universe` report instead charges companies that delisted after collapsing 30% after their last close (Shumway 1997), so its point-in-time return is the more cautious of the two.
 - Your figures will differ slightly as EODHD revises its history. A backtest is not a forecast.

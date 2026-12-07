@@ -6,12 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import lean_format as lf
-from .client import Client
-from .events import build_events, derive_adjusted, series_from_payloads
+from .events import Series, series_from_payloads
+from .repairs import Lineage, lineages
+from .store import RawStore
 
-
-TOLERANCE = 0.005
-SUSPECT = 0.5  # beyond this, even EODHD's own raw and adjusted prices disagree: keep the data, flag it
 RECENT_BARS = 5
 
 
@@ -21,64 +19,87 @@ class Market:
     exchange: str     # EODHD exchange code
     lean: str         # LEAN market folder and Market name
     currency: str
+    venues: frozenset = frozenset()  # listing venues kept (empty: all); EODHD's US list also holds OTC names
 
 
 MARKETS = {
-    "us": Market("us", "US", "usa", "USD"),
+    "us": Market("us", "US", "usa", "USD", frozenset({"NYSE", "NASDAQ", "NYSE MKT", "AMEX", "NYSE ARCA", "BATS"})),
     "fr": Market("fr", "PA", "euronext", "EUR"),
 }
 
 
-def listing(client: Client, market: Market, delisted: bool) -> dict[str, dict]:
+def lean_ticker(market: Market, code: str) -> str:
+    """LEAN's spelling: US share classes are BRK.B in LEAN and QuantConnect, BRK-B at EODHD."""
+    return (code.replace("-", ".") if market.key == "us" else code).lower()
+
+
+def listing(store: RawStore, market: Market, delisted: bool) -> dict[str, dict]:
     """Common stocks of the exchange, keyed by code. EODHD lists delisted names separately."""
-    rows = client.get(f"exchange-symbol-list/{market.exchange}", **({"delisted": 1} if delisted else {}))
-    return {r["Code"]: r for r in rows if isinstance(r, dict) and r.get("Type") == "Common Stock" and isinstance(r.get("Code"), str)}
+    return {r["Code"]: r for r in store.listing(market.exchange, delisted)
+            if isinstance(r, dict) and r.get("Type") == "Common Stock" and isinstance(r.get("Code"), str)
+            and (not market.venues or r.get("Exchange") in market.venues)}
 
 
-def build_ticker(client: Client, market: Market, code: str, root: Path, delisted_on: str | None = None,
+def _vendor_gap(lin: Lineage) -> float:
+    """Largest relative gap between our adjusted close and EODHD's, newest bars aside (the vendor can lag an ex-date)."""
+    adj, vendor = lin.adjusted, lin.series.vendor_adjusted
+    gaps = [abs(a / adj[-1] - v / vendor[-1]) / (v / vendor[-1]) for a, v in zip(adj, vendor) if v > 0] if vendor[-1] > 0 else []
+    return max(gaps[:-RECENT_BARS] or gaps or [0.0])
+
+
+def _cut(bars, start: str):
+    return [b for b in bars if isinstance(b, dict) and str(b.get("date", "")) >= start] if isinstance(bars, list) else bars
+
+
+def write_lineages(base: Path, ticker: str, parts: list[Lineage], delisted: bool) -> None:
+    """One daily zip for the ticker (the companies' dates never overlap); a factor and a map file per company."""
+    merged = Series(ticker)
+    for lin in parts:
+        for col in ("dates", "opens", "highs", "lows", "closes", "volumes"):
+            getattr(merged, col).extend(getattr(lin.series, col))
+    lf.write_daily_zip(base / "daily", ticker, merged)
+    for lin in parts:
+        s, name = lin.series, ticker + lin.suffix
+        rows = lf.with_start_row(lf.factor_rows(s.dates, s.closes, lin.events), s.dates[0], s.closes[0])
+        lf.write_factor_file(base / "factor_files", name, rows)
+        ended = lin.suffix or delisted
+        lf.write_map_file(base / "map_files", name, s.dates[0], s.dates[-1] if ended else None, ticker)
+
+
+def build_ticker(store: RawStore, market: Market, code: str, root: Path, delisted: bool = False,
                  start: str = "2000-01-01") -> dict:
-    """Write daily zip, factor file and map file for one ticker; returns a small report."""
+    """Write daily zip, factor files and map files for one ticker; returns a small report."""
     symbol = f"{code}.{market.exchange}"
-    bars = client.get(f"eod/{symbol}", **{"from": start, "period": "d", "order": "a"})
-    splits = client.get(f"splits/{symbol}", **{"from": start})
-    dividends = client.get(f"div/{symbol}", **{"from": start})
-    s = series_from_payloads(symbol, bars, splits, dividends)
-    if not s.dates:
+    raw = {k: store.history(code, market.exchange, k) for k in ("eod", "splits", "div")}
+    s = series_from_payloads(symbol, _cut(raw["eod"], start), raw["splits"], raw["div"])
+    parts = lineages(s)
+    if not parts:
         return dict(symbol=symbol, status="no_bars")
-    base = root / "equity" / market.lean
-    ticker = code.lower()
-    events = build_events(s)
-    adjusted = derive_adjusted(s.dates, s.closes, events)
-    gaps = [abs(a / v - 1) for a, v in zip(adjusted, s.vendor_adjusted) if v > 0]
-    # The vendor can lag a fresh ex-date by a bar or two, so the newest bars do not count against the check.
-    worst = max(gaps[:-RECENT_BARS] or gaps or [0.0])
-    method = "events"
-    rows = lf.factor_rows(s.dates, s.closes, events)
-    if worst > TOLERANCE:
-        method = "vendor"
-        rows = lf.vendor_factor_rows(s.dates, s.closes, s.vendor_adjusted)
-        s.notes.append(f"declared splits and dividends differ from EODHD's adjustment by up to {worst:.1%}; factors follow EODHD's adjusted closes")
-    lf.write_daily_zip(base / "daily", ticker, s)
-    lf.write_factor_file(base / "factor_files", ticker, lf.with_start_row(rows, s.dates[0], s.closes[0]))
-    lf.write_map_file(base / "map_files", ticker, s.dates[0], s.dates[-1] if delisted_on else None)
+    ticker = lean_ticker(market, code)
+    write_lineages(root / "equity" / market.lean, ticker, parts, delisted)
+    last = parts[-1]
     dropped = sum(n.startswith("placeholder bar") for n in s.notes)
     notes = [n for n in s.notes if not n.startswith("placeholder bar")] + ([f"{dropped} placeholder bars dropped"] if dropped else [])
-    return dict(symbol=symbol, status="ok", bars=len(s.dates), first=s.dates[0], last=s.dates[-1],
-                delisted=bool(delisted_on), events=len(events), adjustment=method,
-                worst_vs_vendor=round(worst, 6), suspect=worst > SUSPECT, notes=notes)
+    companies = [dict(map_file=ticker + p.suffix, first=p.series.dates[0], last=p.series.dates[-1],
+                      bars=len(p.series.dates), events=len(p.events), unreliable=p.unreliable, repairs=p.repairs)
+                 for p in parts]
+    return dict(symbol=symbol, status="ok", bars=sum(c["bars"] for c in companies), first=parts[0].series.dates[0],
+                last=last.series.dates[-1], delisted=delisted, adjustment="derived from declared splits and dividends",
+                worst_vs_vendor=round(_vendor_gap(last), 6), unreliable=last.unreliable, companies=companies, notes=notes)
 
 
-def build(client: Client, market_key: str, root: Path, codes: list[str] | None = None,
+def build(store: RawStore, market_key: str, root: Path, codes: list[str] | None = None,
           include_delisted: bool = True, start: str = "2000-01-01") -> list[dict]:
     """Build the given codes (or the whole exchange) and write a manifest next to the data."""
     market = MARKETS[market_key]
-    live = listing(client, market, delisted=False)
-    dead = listing(client, market, delisted=True) if include_delisted else {}
+    need_lists = codes is None or include_delisted  # named tickers without delisted names need no list
+    live = listing(store, market, delisted=False) if need_lists else {}
+    dead = listing(store, market, delisted=True) if include_delisted else {}
     wanted = codes or sorted(set(live) | set(dead))
     reports = []
     for code in wanted:
         try:
-            reports.append(build_ticker(client, market, code, root, delisted_on="yes" if code in dead and code not in live else None, start=start))
+            reports.append(build_ticker(store, market, code, root, delisted=code in dead and code not in live, start=start))
         except ValueError as e:
             reports.append(dict(symbol=f"{code}.{market.exchange}", status="error", error=str(e)))
     manifest = root / "equity" / market.lean / "manifest.json"
@@ -86,6 +107,6 @@ def build(client: Client, market_key: str, root: Path, codes: list[str] | None =
     # A partial rebuild updates its tickers and keeps the others' entries.
     previous = json.loads(manifest.read_text()).get("tickers", []) if manifest.exists() else []
     merged = {r["symbol"]: r for r in previous} | {r["symbol"]: r for r in reports}
-    manifest.write_text(json.dumps(dict(market=market.key, lean_market=market.lean, source="EODHD",
+    manifest.write_text(json.dumps(dict(market=market.key, lean_market=market.lean, source="EODHD", start=start,
                                         tickers=sorted(merged.values(), key=lambda r: r["symbol"])), indent=1))
     return reports

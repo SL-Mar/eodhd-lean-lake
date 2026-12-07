@@ -84,17 +84,23 @@ def _quality(manifest: dict | None) -> str:
         return "<p class='muted'>No manifest given: run with --manifest to show how the data was built.</p>"
     tickers = manifest.get("tickers", [])
     ok = [t for t in tickers if t.get("status") == "ok"]
-    vendor = [t for t in ok if t.get("adjustment") == "vendor"]
     failed = [t for t in tickers if t.get("status") != "ok"]
+    repairs: dict = {}
+    for t in ok:
+        for c in t.get("companies", []):
+            for k, n in c.get("repairs", {}).items():
+                repairs[k] = repairs.get(k, 0) + n
+    reused = sum(len(t.get("companies", [])) > 1 for t in ok)
     items = [f"<li>{len(ok)} tickers built from EODHD, {sum(bool(t.get('delisted')) for t in ok)} of them delisted.</li>",
-             f"<li>{len(ok) - len(vendor)} adjusted from declared splits and dividends, matching EODHD's adjusted closes within 0.5%.</li>"]
-    if vendor:
-        names = ", ".join(escape(t["symbol"]) for t in vendor)
-        items.append(f"<li class='warn'>{len(vendor)} adjusted from EODHD's adjusted closes because the declared events disagreed: {names}.</li>")
-    suspect = [t for t in ok if t.get("suspect")]
-    if suspect:
-        items.append(f"<li class='warn'>{len(suspect)} flagged suspect (EODHD's raw and adjusted prices disagree by more than 50%) and left out of selections: "
-                     + ", ".join(escape(t["symbol"]) for t in suspect[:30]) + (" and more" if len(suspect) > 30 else "") + ".</li>")
+             "<li>Adjusted from declared splits and dividends; defects repaired rather than dropped"
+             + (": " + ", ".join(f"{escape(k.replace('_', ' '))} {n}" for k, n in sorted(repairs.items()) if k != "unreliable") if repairs else "")
+             + ".</li>"]
+    if reused:
+        items.append(f"<li>{reused} tickers were used by more than one company over time; each company is a separate LEAN security.</li>")
+    unreliable = [t for t in ok if t.get("unreliable")]
+    if unreliable:
+        items.append(f"<li class='warn'>{len(unreliable)} kept in the data but never selected (more than 5% of bars repaired): "
+                     + ", ".join(escape(t["symbol"]) for t in unreliable[:30]) + (" and more" if len(unreliable) > 30 else "") + ".</li>")
     if failed:
         items.append(f"<li class='warn'>{len(failed)} not built: " + ", ".join(escape(f"{t['symbol']} ({t.get('status')})") for t in failed[:20]) + "</li>")
     return "<ul>" + "".join(items) + "</ul>"

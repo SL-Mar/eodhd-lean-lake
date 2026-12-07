@@ -6,7 +6,8 @@ Factor files: equity/<market>/factor_files/<ticker>.csv with rows
   yyyyMMdd,priceFactor,splitFactor,referencePrice ; dated the last bar before each ex-date,
   cumulative over later events, closed by the sentinel 20501231,1,1,0
 Map files: equity/<market>/map_files/<ticker>.csv with the first trading date and a terminal
-  row (the delisting date for dead tickers, 20501231 for live ones).
+  row (the delisting date for dead tickers, 20501231 for live ones). An earlier company that
+  traded under the same ticker gets <ticker>.1.csv (and its own factor file), as in LEAN's data.
 """
 from __future__ import annotations
 
@@ -75,18 +76,6 @@ def factor_rows(dates: list[str], closes: list[float], events: list[Event]) -> l
     return rows[::-1]
 
 
-def vendor_factor_rows(dates: list[str], closes: list[float], vendor_adjusted: list[float]) -> list[tuple[str, float, float, float]]:
-    """Factor rows that reproduce the vendor's adjusted closes exactly (fallback when declared events disagree).
-
-    All adjustment goes into priceFactor; splitFactor stays 1, so LEAN's adjusted prices match the vendor
-    but raw-mode share counts are not split-corrected for these tickers.
-    """
-    ratios = [v / c for v, c in zip(vendor_adjusted, closes)]
-    anchor = ratios[-1]
-    return [(dates[i], ratios[i] / anchor, 1.0, closes[i]) for i in range(len(dates) - 1)
-            if abs(ratios[i] / ratios[i + 1] - 1) > 1e-6]
-
-
 def with_start_row(rows: list[tuple[str, float, float, float]], first_date: str, first_close: float) -> list[tuple[str, float, float, float]]:
     """LEAN treats a factor file with no row at or before the first bar as having no usable history
     (it logs a later starting date and skips the data), so open the file on the first bar, as QuantConnect's files do."""
@@ -119,9 +108,10 @@ def factor_at(rows: list[tuple[str, float, float]], iso: str) -> float:
     return rows[i][1] * rows[i][2]
 
 
-def write_map_file(map_dir: Path, ticker: str, first_date: str, delisted: str | None) -> Path:
+def write_map_file(map_dir: Path, name: str, first_date: str, delisted: str | None, ticker: str | None = None) -> Path:
+    """name is the map file (fb, or fb.1 for an earlier company that traded as fb); ticker is what it traded as."""
     map_dir.mkdir(parents=True, exist_ok=True)
-    t = ticker.lower()
-    out = map_dir / f"{t}.csv"
+    t = (ticker or name).lower()
+    out = map_dir / f"{name.lower()}.csv"
     out.write_text(f"{ymd(first_date)},{t}\n{ymd(delisted) if delisted else FAR_FUTURE},{t}\n")
     return out

@@ -1,6 +1,6 @@
 [project]
 name = "eodhd-lean-lake"
-version = "0.1.0"
+version = "0.2.0"
 description = "Survivorship-free equity data for QuantConnect LEAN, built from your own EODHD key, including Euronext Paris."
 readme = "README.md"
 license = {text = "MIT"}

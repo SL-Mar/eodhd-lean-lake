@@ -10,7 +10,8 @@ from .build import MARKETS, build
 from .client import BudgetExceeded, Client, KeyRefused, MissingKey
 from .lean_config import install_market
 from .report import write_report
-from .selection import write_selections
+from .store import RawStore
+from .universe import build_universe
 
 
 def parser() -> argparse.ArgumentParser:
@@ -23,6 +24,13 @@ def parser() -> argparse.ArgumentParser:
     b.add_argument("--start", default="2000-01-01")
     b.add_argument("--out", type=Path, default=Path("data"))
     b.add_argument("--budget", type=int, default=10_000, help="Maximum EODHD API units for this run.")
+    b.add_argument("--raw", type=Path, help="Raw EODHD cache (default: <out>/raw/<market>). Cached tickers cost no units; no key is needed if all are cached.")
+    u = sub.add_parser("universe", help="Monthly point-in-time top-N universes from built data, with the survivorship bias they remove.")
+    u.add_argument("--market", choices=sorted(MARKETS), required=True)
+    u.add_argument("--data", type=Path, default=Path("data"))
+    u.add_argument("--top", type=int, help="Members each month (default: 1000 for us, 250 for fr).")
+    u.add_argument("--start", default="2000-01-01", help="First month-end decision.")
+    u.add_argument("--workers", type=int, default=8)
     c = sub.add_parser("lean-config", help="Register the market in a LEAN Data folder (market hours, symbol properties).")
     c.add_argument("--market", choices=sorted(MARKETS), required=True)
     c.add_argument("--lean-data", type=Path, required=True, help="A LEAN Data folder holding market-hours/ and symbol-properties/.")
@@ -32,12 +40,6 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--title", default="LEAN backtest")
     r.add_argument("--manifest", type=Path, help="manifest.json written by build, for the data-quality panel")
     r.add_argument("--note", default="")
-    s = sub.add_parser("select", help="Yearly point-in-time top-N selections (all names, and today's survivors only).")
-    s.add_argument("--market", choices=sorted(MARKETS), required=True)
-    s.add_argument("--data", type=Path, default=Path("data"))
-    s.add_argument("--first", type=int, required=True)
-    s.add_argument("--last", type=int, required=True)
-    s.add_argument("--top", type=int, default=50)
     return p
 
 
@@ -48,8 +50,9 @@ def _labelled(arg: str) -> tuple[Path, str | None]:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    if args.command == "select":
-        paths = write_selections(args.data, MARKETS[args.market].lean, args.first, args.last, args.top)
+    if args.command == "universe":
+        top = args.top or (1000 if args.market == "us" else 250)
+        paths = build_universe(args.data, MARKETS[args.market].lean, top, args.start, args.workers)
         print(json.dumps({k: str(v) for k, v in paths.items()}))
         return 0
     if args.command == "report":
@@ -60,12 +63,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         client = Client.from_env(args.budget)
-        reports = build(client, args.market, args.out, args.symbols, not args.no_delisted, args.start)
+    except MissingKey:
+        client = None  # fine while everything needed is cached
+    store = RawStore(args.raw or args.out / "raw" / args.market, client)
+    try:
+        reports = build(store, args.market, args.out, args.symbols, not args.no_delisted, args.start)
     except (MissingKey, KeyRefused, BudgetExceeded) as e:
         print(str(e), file=sys.stderr)
         return 1
     ok = [r for r in reports if r["status"] == "ok"]
     print(json.dumps(dict(market=args.market, tickers=len(reports), written=len(ok),
-                          delisted=sum(r["delisted"] for r in ok), units=client.used,
-                          worst_vs_vendor=max((r["worst_vs_vendor"] for r in ok), default=None)), indent=1))
+                          delisted=sum(r["delisted"] for r in ok), units=client.used if client else 0, reused_tickers=sum(len(r.get("companies", [])) > 1 for r in ok),
+                          unreliable=sum(bool(r.get("unreliable")) for r in ok),
+                          differ_from_eodhd_adjusted_close=sum(r["worst_vs_vendor"] > 0.005 for r in ok)), indent=1))
     return 0 if ok else 1

@@ -10,8 +10,11 @@ QuantConnect's bundled data covers US equities. If you run LEAN yourself, you br
 
 - LEAN daily bars (`equity/<market>/daily/*.zip`), factor files and map files, ready for a local LEAN backtest.
 - **Delisted names included**, with their map files ending on the last trading day, so LEAN removes them from your universe when they really disappeared.
-- A check per ticker: the split and dividend adjustment is recomputed and compared with EODHD's own adjusted closes. Tickers whose declared corporate actions disagree with the vendor's adjustment by more than 0.5% fall back to the vendor's adjustment and are flagged in `manifest.json`.
+- **Defects repaired, not dropped** (see below), and every repair counted in `manifest.json`.
+- **Point-in-time universes**: the most traded companies at each month-end, chosen from data available that day, as a JSON file a LEAN algorithm reads, with a report measuring the survivorship bias they remove.
+- Prices adjusted from the declared splits and dividends. EODHD's own adjusted close is only compared, in the manifest: on Paris the two differ by more than 0.5% on one ticker in five.
 - Markets: `us` (LEAN market `usa`) and `fr` (Euronext Paris, registered in LEAN as market `euronext`, with its trading hours and holiday calendar).
+- A raw cache of every EODHD response (`--raw`), so an interrupted build resumes and a rebuild costs no API units.
 - No dependencies beyond the Python standard library.
 
 ## Quick start
@@ -21,7 +24,30 @@ export EODHD_API_TOKEN=your_key            # no key yet: https://eodhd.com/prici
 python -m eodhd_lean_lake build --market fr --symbols MC TTE AIR BNP --start 2010-01-01 --out data
 ```
 
-Without `--symbols` it builds the whole exchange, live and delisted common stocks. API usage is about three units per ticker (bars, splits, dividends); `--budget` caps a run.
+Without `--symbols` it builds the whole exchange, live and delisted common stocks (for `us`: NYSE, NASDAQ, NYSE American, NYSE Arca and Cboe BZX listings, no OTC). API usage is about three units per ticker (bars, splits, dividends); `--budget` caps a run. Then:
+
+```bash
+python -m eodhd_lean_lake universe --market fr --data data        # monthly top 250 (us: top 1000)
+```
+
+writes `data/universes/euronext-top250-all.json` (every company listed at the time), `-survivors.json` (only today's survivors, for comparison) and `-report.json` (the bias between them).
+
+## What the build repairs
+
+Dropping a stock because its data looks wrong is not neutral: on EODHD's US data such exclusions fall on delisted companies 2.5 times as often as on live ones, which rebuilds the survivorship bias. So the build repairs each defect, counts it in the manifest, and keeps the company:
+
+| Defect | Repair |
+|---|---|
+| Placeholder bars (999999.9999) | dropped |
+| Declared split with no matching price jump | ignored |
+| Split dated more than a year after the last bar | ignored |
+| Ticker reused by another company after a gap of a year or more | the earlier company becomes its own LEAN security (`<ticker>.1`), as in LEAN's data |
+| Bad print, or a run of prices in the wrong unit, undone within 60 sessions | those bars dropped |
+| Remaining one-day jump beyond x50 | an adjustment event in the factor file, so it adds no return |
+| Volume already split-adjusted by the vendor | restored to shares traded that day |
+| Open, high or low outside sane bounds | capped, or widened to contain open and close |
+
+A company with more than 5% of its bars repaired stays in the data but is never selected into a universe.
 
 ## Run it in LEAN
 
@@ -34,7 +60,7 @@ A ten-year buy and hold of Paris stocks on the official `quantconnect/lean` Dock
 
 ## Survivorship bias, measured on Paris
 
-Same strategy, same rule, two universes, run in LEAN on data built by this tool: the 50 most traded Paris stocks each year returned **8.6% a year** from 2010 to 2024 when every stock listed at the time is included, and **9.5% a year** when only today's survivors are used. The survivors-only backtest overstates final wealth by 14%. Method and limits in [examples/README.md](examples/README.md#survivorship-bias-on-the-paris-market).
+Same strategy, same rule, two universes, run in LEAN on data built by this tool: the 250 most traded Paris stocks each month, equally weighted, returned **6.0% a year** from 2005 to 2025 when every company listed at the time is included, and **7.3% a year** when only today's survivors are used. The survivors-only backtest overstates final wealth by 30%. Method and limits in [examples/README.md](examples/README.md#survivorship-bias-on-the-paris-market).
 
 ## Reports
 
@@ -42,7 +68,7 @@ Same strategy, same rule, two universes, run in LEAN on data built by this tool:
 
 ## Status
 
-Version 0.1: daily data, US and Paris. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.
+Version 0.2: daily data, US and Paris, point-in-time universes. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.
 
 ## Licence
 
