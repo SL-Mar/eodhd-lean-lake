@@ -8,7 +8,7 @@ same cash; only the data differs. Run December 2026.
 |---|---|---|---|---|
 | 1. 50 large companies, equal weight, monthly | 2016-01-04 to 2025-12-31 | 15.64% a year, 1,075 orders, drawdown 29.9% | 15.67% a year, 1,074 orders, drawdown 29.9% | +0.03 points a year; final wealth +0.25% |
 | 2. Point-in-time top 1000, 12-1 momentum top 50 | 2016-01-04 to 2025-12-31 | 21.06% a year, 5,717 orders, drawdown 51.0% | 20.44% a year, 5,716 orders, drawdown 48.5% | -0.62 points a year |
-| 3. Failed and acquired companies, 2021 to 2024, without SBNY and BBBY | 2021-01-04 to 2024-12-31 | 7.48% a year, 257 orders, net +33.4% | 8.06% a year, 260 orders, net +36.3% | +0.58 points a year, explained below |
+| 3. Failed and acquired companies, 2021 to 2024, without SBNY and BBBY | 2021-01-04 to 2024-12-31 | 7.48% a year, 259 orders, net +33.4% | 8.06% a year, 260 orders, net +36.3% | +0.58 points a year, explained below |
 
 ## Reproduce it
 
@@ -78,16 +78,22 @@ sold by LEAN's delisting liquidation on both sides:
 | Twitter (TWTR) | 2022-10-27 | 2022-10-29 at 53.78 | 2022-10-28 at 53.70 |
 | Activision Blizzard (ATVI) | 2023-10-12 | 2023-10-14 at 94.42 | 2023-10-14 at 94.42 |
 
-Where the 0.58 points come from:
+Where the 0.58 points come from: final equity is $290,993 higher on EODHD data, and almost all of
+it traces to one price.
 
-* **First Republic, +$196k for EODHD.** EODHD's last two bars (1 and 2 May 2023) repeat the
+* **First Republic, +$195,718 for EODHD.** EODHD's last two bars (1 and 2 May 2023) repeat the
   28 April close of 3.51 with no range, the second with no volume; QuantConnect has a trade at 1.82
   after the seizure. EODHD's exit is the more generous one.
-* **Twitter, +$658k for EODHD, not a data difference.** The cloud placed no Twitter order in the
-  April and August 2022 rebalances; local LEAN sold 12,165 and 599 shares. The fill prices of
-  the other Twitter orders agree, so the difference comes from the engine (cloud LEAN against the
-  local LEAN image), not from the data.
-* SVB and Activision exits differ by less than $5k each.
+* **The four survivors, +$48,064, and dividends, about +$39k.** The extra First Republic cash was
+  reinvested: the local run ends with about 2% more shares of Apple, JPMorgan, Microsoft and
+  Exxon, and collects their extra dividends.
+* **Twitter, SVB and Activision together, +$8,450.** One Twitter order differs: in the August 2022
+  rebalance local LEAN sold 599 shares and the cloud placed no order.
+
+Measured from both runs' fills, each company's trades valued at the 31 December 2024 close. A first
+version of this report counted 257 cloud orders and attributed $658k to Twitter: two orders had been
+lost while downloading the cloud's order list page by page, one of them a Twitter sale of 12,187
+shares in April 2022. The cloud run has 259 orders, one of them canceled, and the Twitter trades agree.
 
 With Signature Bank and Bed Bath included, the cloud run lost 4.13% a year (307 orders): Bed
 Bath was sold at 0.08.

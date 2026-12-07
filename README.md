@@ -145,7 +145,7 @@ The same algorithm was run in QuantConnect's cloud on QuantConnect's US data and
 | Point-in-time top 1000, 50 best 12-1 month performers, monthly | 21.06% a year | 20.44% a year |
 | Four failed or acquired companies (SVB, First Republic, Twitter, Activision) and four survivors, 2021 to 2024 | 7.48% a year | 8.06% a year |
 
-Every gap is traced in the report: one exit price, two trades placed by one engine and not the other, and the limits below.
+Every gap is traced in the report. In the third test almost all of it is one price: First Republic's exit, where EODHD repeats the last close after trading stopped.
 
 ## Limits of EODHD's data
 
