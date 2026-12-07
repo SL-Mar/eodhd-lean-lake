@@ -64,6 +64,10 @@ sensitive: a small price difference changes a pick, and the whole month after it
 * Universe built 2006 to 2026: 3,952 companies were ever members, 1,648 have since delisted.
   Equal weight, monthly, no costs: 8.58% a year with every company listed at the time, 10.94% with
   today's survivors only. Survivorship adds **2.36 points a year** on the US top 1000.
+* This file was built before the universe's plausibility checks (see the main README). The current
+  build passes over months of foreign lines and of the Nasdaq Composite filed as a stock: it differs
+  by about 27 of 1,000 members a month and gives 8.53% and 10.98% (2.45 points). Both runs of
+  test 2 read the same file, so the comparison of the two data sources is unchanged.
 
 ## Test 3 in detail
 

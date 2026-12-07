@@ -49,7 +49,7 @@ Dropping a stock because its data looks wrong is not neutral: on EODHD's US data
 
 A company with more than 5% of its bars repaired stays in the data but is never selected into a universe.
 
-On US data, the universe also passes over a month whose value traded cannot be real. EODHD files some home-market lines under US codes (HSBC's London line in pence as HSBA, Sberbank's Moscow line in roubles as SBER), whose value traded is in the wrong currency and can rank first: such a line misses its home market's holidays, so a month with four or more short gaps in trading over the last year, while the company already traded at its current level, is skipped. So is a month whose value traded exceeds 1,000 times the 500th company's (the Nasdaq Composite index is filed as a stock; no real company has exceeded 303 times). Both checks use only bars up to the decision day and the same rule for listed and delisted companies; the report lists the companies passed over. They are off for Paris, where the top 250 reaches small caps that do not trade every day.
+On US data, the universe also passes over a month whose value traded cannot be real. EODHD files some home-market lines under US codes (HSBC's London line in pence as HSBA, Sberbank's Moscow line in roubles as SBER), whose value traded is in the wrong currency and can rank first: such a line misses its home market's holidays, so a month with four or more short gaps in trading over the last year, while the company already traded at its current level, is skipped. So is a month whose value traded exceeds 1,000 times the 500th company's (the Nasdaq Composite index is filed as a stock; no real company has exceeded 303 times). On Paris, where the top 250 reaches small caps that do not trade every day, the gaps alone do not mark a foreign line: EODHD also files US lines under Paris codes (BP's New York line ranked first in 2010), and a month is skipped when such a line also traded on two or more days Paris was closed in the last two years. All checks use only bars up to the decision day and the same rule for listed and delisted companies; the report lists the companies passed over.
 
 ## Run it in LEAN
 
@@ -74,7 +74,7 @@ python -m eodhd_lean_lake qc-export --market fr --data data \
 
 The Paris top 250 since 2015 is about 600 companies, 20 MB, a few minutes to upload. To check what arrived, run `lean cloud object-store ls eodhd/euronext` from the workspace: one `.zip` per company and `universe.json`. After a rebuild, run the same command again: it overwrites the same keys. Wait a minute after an upload before starting a backtest, as a backtest launched seconds after it may not see the last files. Then create a cloud project with [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py): it reads the bars as custom data, rebalances monthly and sells a company at its last close when it delists. The files go to **your own** Object Store only: EODHD data is licensed to the key holder, so do not share or publish them.
 
-Checked: on the Paris top 250 from 2015 to 2025, with 10 basis points of fees per trade, the cloud run and a local LEAN run on the same files give the same result to the cent (2.342% a year, 5,504 orders). This is a check of the export, not a strategy: the same equal-weight rule returned 6.0% a year over 2005 to 2025 (below), a period that includes the stronger years before 2015.
+Checked on an earlier build of the data: on the Paris top 250 from 2015 to 2025, with 10 basis points of fees per trade, the cloud run and a local LEAN run on the same files gave the same result to the cent (2.342% a year, 5,504 orders). This is a check of the export, not a strategy result.
 
 Custom data is not equity data: LEAN sees adjusted prices only (no split events, no raw prices), and an order fills on the next bar.
 
@@ -155,12 +155,15 @@ Every gap is traced in the report. In the third test almost all of it is one pri
 - **Some failed companies are missing**: Signature Bank (2023) is in none of EODHD's lists, and Bed Bath & Beyond's history was replaced by Overstock's when Overstock took the ticker.
 - A company's **last bars** can repeat its final close after trading stopped (First Republic).
 - EODHD files about 1,000 US warrants, rights and units as common stock, and keeps about 1,500 earlier holders of reused tickers under `<code>_old`: the build handles both.
+- **Paris has no company that left the market before 2013**: the earliest last bar among EODHD's delisted Paris stocks is in 2010, and Gaz de France, Arcelor, Aventis, AGF, Club Med and Rhodia are in none of its lists. Before 2013, a Paris universe holds only companies still listed in 2013, so the bias measured there is a minimum; the Paris figures below start in 2014.
+- **Volume is split-adjusted for most companies but raw for many delisted ones.** The build reads which from the volume jump at each split; on distressed companies with repeated reverse splits and share issuance the jump misleads it, and some dead US companies (Windstream, DryShips, Stone Energy) keep a volume many times too large, which lifts their rank in the universe. Settling it would take shares outstanding from EODHD's fundamentals, which this tool does not use.
+- **A few foreign lines escape the universe checks**: some Vietnamese lines under US codes, whose value traded jumps a hundredfold, still reach the US top 30 for 8 to 20 months each.
 
 ## Survivorship bias, measured on Paris
 
-Same strategy, same rule, two universes, run in LEAN on data built by this tool: the 250 most traded Paris stocks each month, equally weighted, returned **6.0% a year** from 2005 to 2025 when every company listed at the time is included, and **7.3% a year** when only today's survivors are used. The survivors-only backtest overstates final wealth by 30%. Method and limits in [examples/README.md](examples/README.md#survivorship-bias-on-the-paris-market).
+Same strategy, same rule, two universes, run in LEAN on data built by this tool: the 250 most traded Paris stocks each month, equally weighted, returned **4.6% a year** from 2014 to 2025 when every company listed at the time is included, and **6.3% a year** when only today's survivors are used. The survivors-only backtest overstates final wealth by 22%. The comparison starts in 2014 because EODHD has no Paris company that left the market before 2013. Method and limits in [examples/README.md](examples/README.md#survivorship-bias-on-the-paris-market).
 
-On the US top 1000 from 2006 to 2026 (equal weight, monthly, no costs), today's survivors return 10.9% a year against 8.6% with every company listed at the time: 2.4 points a year.
+On the US top 1000 from 2006 to 2026 (equal weight, monthly, no costs), today's survivors return 11.0% a year against 8.5% with every company listed at the time: 2.5 points a year.
 
 ## Reports
 
