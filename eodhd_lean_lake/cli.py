@@ -9,6 +9,7 @@ from pathlib import Path
 from .build import MARKETS, build
 from .client import BudgetExceeded, Client, KeyRefused, MissingKey
 from .lean_config import install_market
+from .qc_export import export, upload
 from .report import write_report
 from .store import RawStore
 from .universe import build_universe
@@ -31,6 +32,14 @@ def parser() -> argparse.ArgumentParser:
     u.add_argument("--top", type=int, help="Members each month (default: 1000 for us, 250 for fr).")
     u.add_argument("--start", default="2000-01-01", help="First month-end decision.")
     u.add_argument("--workers", type=int, default=8)
+    q = sub.add_parser("qc-export", help="Files for your own QuantConnect Object Store: adjusted bars of every universe member, and the universe.")
+    q.add_argument("--market", choices=sorted(MARKETS), required=True)
+    q.add_argument("--data", type=Path, default=Path("data"))
+    q.add_argument("--universe", type=Path, required=True, help="A universe file written by the universe command.")
+    q.add_argument("--since", default="2015-01-01", help="First month-end decision kept (bars start a year earlier).")
+    q.add_argument("--out", type=Path, default=Path("qc-export"))
+    q.add_argument("--upload", action="store_true", help="Send the files with the LEAN CLI you are logged in with (lean login).")
+    q.add_argument("--workspace", type=Path, default=Path("."), help="A LEAN workspace folder (holding lean.json) to run the LEAN CLI from.")
     c = sub.add_parser("lean-config", help="Register the market in a LEAN Data folder (market hours, symbol properties).")
     c.add_argument("--market", choices=sorted(MARKETS), required=True)
     c.add_argument("--lean-data", type=Path, required=True, help="A LEAN Data folder holding market-hours/ and symbol-properties/.")
@@ -54,6 +63,14 @@ def main(argv: list[str] | None = None) -> int:
         top = args.top or (1000 if args.market == "us" else 250)
         paths = build_universe(args.data, MARKETS[args.market].lean, top, args.start, args.workers)
         print(json.dumps({k: str(v) for k, v in paths.items()}))
+        return 0
+    if args.command == "qc-export":
+        files = export(args.data, MARKETS[args.market].lean, args.universe, args.since, args.out)
+        size = sum(p.stat().st_size for _, p in files)
+        print(json.dumps(dict(files=len(files), megabytes=round(size / 1e6, 1), folder=str(args.out),
+                              universe_key=files[-1][0]), indent=1))
+        if args.upload:
+            print(f"uploaded {upload(files, args.workspace)} files to your Object Store")
         return 0
     if args.command == "report":
         print(write_report([_labelled(a) for a in args.results], args.out, args.title, args.manifest, args.note))

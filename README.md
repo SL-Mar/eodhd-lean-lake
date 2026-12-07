@@ -58,9 +58,57 @@ examples/run_lean.sh
 
 A ten-year buy and hold of Paris stocks on the official `quantconnect/lean` Docker image, offline, including a stock delisted in 2022. See [examples/README.md](examples/README.md) for what the script does and the three settings a non-US strategy needs.
 
+## Run it on QuantConnect's cloud
+
+QuantConnect's cloud has no Paris equities, and it cannot read a data folder you built. It can read
+your organization's Object Store. `qc-export` writes, for every company that was ever a member of
+a universe, one zipped CSV of daily bars adjusted for splits and dividends, plus the universe file;
+`--upload` sends them with the LEAN CLI you are logged in with:
+
+```bash
+python -m eodhd_lean_lake qc-export --market fr --data data \
+    --universe data/universes/euronext-top250-all.json --since 2015-01-01 \
+    --upload --workspace ~/my-lean-folder          # a folder where `lean init` was run
+```
+
+The Paris top 250 since 2015 is about 600 companies, 20 MB. Then create a cloud project with
+[examples/qc/ParisCloud.py](examples/qc/ParisCloud.py): it reads the bars as custom data, rebalances
+monthly and sells a company at its last close when it delists. The files go to **your own**
+Object Store only: EODHD data is licensed to the key holder, so do not share or publish them.
+
+Custom data is not equity data: LEAN sees adjusted prices only (no split events, no raw prices),
+and an order fills on the next bar.
+
+## Checked against QuantConnect's own data
+
+The same algorithm was run in QuantConnect's cloud on QuantConnect's US data and in local LEAN on
+US data built by this tool ([examples/validation/VALIDATION.md](examples/validation/VALIDATION.md)):
+
+| Test, 2016 to 2025 unless stated | QuantConnect | eodhd-lean-lake |
+|---|---|---|
+| 50 large US companies, equal weight, monthly | 15.64% a year | 15.67% a year |
+| Point-in-time top 1000, 50 best 12-1 month performers, monthly | 21.06% a year | 20.44% a year |
+| Six failed or acquired companies and four survivors, 2021 to 2024 | 7.48% a year | 8.06% a year |
+
+Every gap is traced in the report: one exit price, two trades placed by one engine and not the
+other, and the limits below.
+
+## Limits of EODHD's data
+
+- **Spin-offs** are not in EODHD's splits or dividends, so their value is missing from adjusted
+  prices and from a holder's return (AT&T and WarnerMedia in 2022: 12.6%).
+- **Some failed companies are missing**: Signature Bank (2023) is in none of EODHD's lists, and
+  Bed Bath & Beyond's history was replaced by Overstock's when Overstock took the ticker.
+- A company's **last bars** can repeat its final close after trading stopped (First Republic).
+- EODHD files about 1,000 US warrants, rights and units as common stock, and keeps about 1,500
+  earlier holders of reused tickers under `<code>_old`: the build handles both.
+
 ## Survivorship bias, measured on Paris
 
 Same strategy, same rule, two universes, run in LEAN on data built by this tool: the 250 most traded Paris stocks each month, equally weighted, returned **6.0% a year** from 2005 to 2025 when every company listed at the time is included, and **7.3% a year** when only today's survivors are used. The survivors-only backtest overstates final wealth by 30%. Method and limits in [examples/README.md](examples/README.md#survivorship-bias-on-the-paris-market).
+
+On the US top 1000 from 2006 to 2026 (equal weight, monthly, no costs), today's survivors return
+10.9% a year against 8.6% with every company listed at the time: 2.4 points a year.
 
 ## Reports
 
@@ -68,7 +116,7 @@ Same strategy, same rule, two universes, run in LEAN on data built by this tool:
 
 ## Status
 
-Version 0.2: daily data, US and Paris, point-in-time universes. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.
+Version 0.2: daily data, US and Paris, point-in-time universes, export to your QuantConnect Object Store, checked against QuantConnect's US data. Not yet: minute data, other European exchanges, fundamentals. Nothing here is investment advice, and no backtest result in this repository is a promise of future returns.
 
 ## Licence
 
