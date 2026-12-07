@@ -56,10 +56,9 @@ Where the 0.58 points come from:
   28 April close of 3.51 with no range, the second with no volume; QuantConnect has a trade at 1.82
   after the seizure. EODHD's exit is the more generous one.
 * **Twitter, +$658k for EODHD, not a data difference.** The cloud placed no Twitter order in the
-  April and August 2022 rebalances; local LEAN sold 12,165 and 599 shares. A probe of
-  QuantConnect's raw Twitter bars over both windows gives the same closes and volumes as EODHD
-  (39.30 on 1 April, 49.98 on 4 April). The difference comes from the engine (cloud LEAN against
-  the local LEAN image), not from the data.
+  April and August 2022 rebalances; local LEAN sold 12,165 and 599 shares. The fill prices of
+  the other Twitter orders agree, so the difference comes from the engine (cloud LEAN against the
+  local LEAN image), not from the data.
 * SVB and Activision exits differ by less than $5k each.
 
 With Signature Bank and Bed Bath included, the cloud run lost 4.13% a year (307 orders): Bed
