@@ -37,7 +37,7 @@ The build uses about 15 API units. The first run downloads the official `quantco
 
 ## Checking the result
 
-On our build, LEAN ended at 349,721 EUR from 100,000. Recomputing the same portfolio directly from EODHD's adjusted closes gives 350,216 EUR: the 0.14% difference is the 48 EUR of fees and LEAN buying whole shares at the next session's price. Your numbers can differ slightly as EODHD revises its history. Past results say nothing about future returns.
+On our build, LEAN ended at 349,102 EUR from 100,000. Recomputing the same portfolio directly from EODHD's adjusted closes gives 349,765 EUR: the 0.19% difference is the 48 EUR of fees and LEAN buying whole shares at the next session's price. Your numbers can differ slightly as EODHD revises its history. Past results say nothing about future returns.
 
 # Survivorship bias on the Paris market
 
