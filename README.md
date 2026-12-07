@@ -74,6 +74,65 @@ Checked: on the Paris top 250 from 2015 to 2025, with 10 basis points of fees pe
 
 Custom data is not equity data: LEAN sees adjusted prices only (no split events, no raw prices), and an order fills on the next bar.
 
+### Use it in your own QuantConnect algorithm
+
+**1. Once: the LEAN CLI.** `pip install lean`, then `lean login` (your QuantConnect user id and API token, from your account page), then `lean init` in an empty folder: that folder is the `--workspace` of `qc-export --upload`.
+
+**2. What is uploaded.** In your organization's Object Store, under `eodhd/<lean market>/` (`eodhd/euronext/` for Paris):
+
+| Key | Content |
+|---|---|
+| `<COMPANY>.zip` | one file `<COMPANY>.csv`, one line per trading day: `yyyymmdd,open,high,low,close,volume`, prices adjusted for splits and dividends, volume in shares adjusted for splits |
+| `universe.json` | `members`: each month-end decision date with its list of company ids; `companies`: for each id, `ticker`, `first` and `last` bar, and `alive` (still listed) |
+
+A company id is the ticker in capitals (`MC`). An earlier company that used a ticker now held by another gets a suffix (`RE.1`), so each company keeps its own history.
+
+**3. Read the bars.** A custom data class pointing at the Object Store, then `add_data` with a company id:
+
+```python
+from AlgorithmImports import *
+
+class EodhdBar(PythonData):
+    def get_source(self, config, date, is_live):
+        key = f"eodhd/euronext/{config.symbol.value}.zip"
+        return SubscriptionDataSource(key, SubscriptionTransportMedium.OBJECT_STORE, FileFormat.CSV)
+
+    def reader(self, config, line, date, is_live):
+        if not line or not line[0].isdigit():
+            return None
+        day, o, h, low, c, v = line.split(",")
+        bar = EodhdBar()
+        bar.symbol = config.symbol
+        bar.time = datetime.strptime(day, "%Y%m%d")
+        bar.end_time = bar.time + timedelta(1)
+        bar.value = float(c)
+        bar["open"], bar["high"], bar["low"], bar["close"], bar["volume"] = float(o), float(h), float(low), float(c), float(v)
+        return bar
+
+class MyParisAlgorithm(QCAlgorithm):
+    def initialize(self):
+        self.set_start_date(2020, 1, 1)
+        self.set_account_currency("EUR")
+        self.set_cash(100_000)
+        self.lvmh = self.add_data(EodhdBar, "MC", Resolution.DAILY).symbol
+
+    def on_data(self, data):
+        if data.contains_key(self.lvmh) and not self.portfolio.invested:
+            self.set_holdings(self.lvmh, 1.0)   # data[self.lvmh].close, ["volume"], ... are the bar's fields
+```
+
+Keep the key in the form `eodhd/euronext/{config.symbol.value}.zip`: the file name is the company id.
+
+**4. Read the universe.** `json.loads(self.object_store.read("eodhd/euronext/universe.json"))` gives the monthly members; `add_data` each id you need. [examples/qc/ParisCloud.py](examples/qc/ParisCloud.py) does this for the whole top 250.
+
+**5. Run it.** On quantconnect.com, create a Python project, paste your algorithm (or `ParisCloud.py`) into `main.py`, and press Backtest. Parameters are set in the project's parameter panel.
+
+Three things differ from QuantConnect's US equities:
+
+- **Delistings are yours to handle.** Custom data stops at the company's last bar and LEAN does not sell the position. Sell when the date passes the company's `last` in the universe file, as `ParisCloud.py` does.
+- **Currency and fees.** Set the account currency to EUR; no Euronext fee model is applied, so set your own (`ParisCloud.py` charges 10 basis points of each trade).
+- **Orders fill on the next bar,** so a rebalance that buys before its sales have filled may see a few top-ups rejected for lack of cash (about 1% of orders in `ParisCloud.py`).
+
 ## Checked against QuantConnect's own data
 
 The same algorithm was run in QuantConnect's cloud on QuantConnect's US data and in local LEAN on US data built by this tool ([examples/validation/VALIDATION.md](examples/validation/VALIDATION.md)):

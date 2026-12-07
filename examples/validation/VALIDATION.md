@@ -10,6 +10,34 @@ same cash; only the data differs. Run December 2026.
 | 2. Point-in-time top 1000, 12-1 momentum top 50 | 2016-01-04 to 2025-12-31 | 21.06% a year, 5,717 orders, drawdown 51.0% | 20.44% a year, 5,716 orders, drawdown 48.5% | -0.62 points a year |
 | 3. Failed and acquired companies, 2021 to 2024, without SBNY and BBBY | 2021-01-04 to 2024-12-31 | 7.48% a year, 257 orders, net +33.4% | 8.06% a year, 260 orders, net +36.3% | +0.58 points a year, explained below |
 
+## Reproduce it
+
+You need an EODHD key with US data (delisted tickers included), Docker for local LEAN, a QuantConnect account and the LEAN CLI logged in (`pip install lean`, `lean login`, `lean init` in an empty folder).
+
+**EODHD side, local LEAN.**
+
+1. Build the US market: `python -m eodhd_lean_lake build --market us --start 2005-01-01 --out data-us` (about 60,000 API units the first time, for about 20,000 tickers; the raw cache makes reruns free).
+2. Build the universe: `python -m eodhd_lean_lake universe --market us --data data-us --top 1000 --start 2006-01-01`.
+3. Run the three tests:
+
+   ```bash
+   examples/run_lean.sh data-us examples/validation/UsValidation.py test=large
+   examples/run_lean.sh data-us examples/validation/UsValidation.py test=universe
+   examples/run_lean.sh data-us examples/validation/UsValidation.py test=delist skip=SBNY,BBBY
+   ```
+
+   Results go to `examples/results/UsValidation-<parameters>/`.
+
+**QuantConnect side, cloud.**
+
+1. Upload the universe file, which only lists companies and dates: from your LEAN folder, `lean cloud object-store set usa-top1000-all.json <path to data-us>/universes/usa-top1000-all.json`. Wait a minute before the backtest of test 2.
+2. Create a Python project, put `UsValidation.py` in `main.py`, and add `examples/universe_file.py` as a second file named `universe_file.py`.
+3. Backtest three times with these parameters: `test=large`; `test=universe`; `test=delist` and `skip=SBNY,BBBY`.
+
+Compare compounding annual return, order count and drawdown with the table above. Your EODHD side can differ slightly from it if EODHD revised its history since December 2026, and the cloud side if QuantConnect changed its data or engine.
+
+**The figure.** Download each cloud backtest's results as JSON (they hold its "Strategy Equity" chart), then `python examples/validation/plot_validation.py out.png "Title=cloud.json:examples/results/<run>/UsValidation.json"`, one argument per panel.
+
 ## Test 1 in detail
 
 * 293 of 297 sampled orders fall on the same day for the same company, in the same direction.
